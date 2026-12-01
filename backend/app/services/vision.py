@@ -143,21 +143,18 @@ class PageAnalysisSchema(BaseModel):
 EXTRA_HELP_LABELS = {
     "en": "Extra help (not from your notes)",
     "en-IN": "Extra help (not from your notes)",
-    "en-US": "Extra help (not from your notes)",
     "hi": "अतिरिक्त सहायता (आपके नोट्स से बाहर)",
     "hi-IN": "अतिरिक्त सहायता (आपके नोट्स से बाहर)",
-    "es": "Ayuda adicional (fuera de tus notas)",
-    "es-ES": "Ayuda adicional (fuera de tus notas)",
+    "bn": "অতিরিক্ত সাহায্য (আপনার নোটের বাইরে)",
+    "bn-IN": "অতিরিক্ত সাহায্য (আপনার নোটের বাইরে)",
     "ta": "கூடுதல் உதவி (உங்கள் குறிப்புகளில் இல்லை)",
     "ta-IN": "கூடுதல் உதவி (உங்கள் குறிப்புகளில் இல்லை)",
     "te": "అదనపు సహాయం (మీ నోట్స్ నుండి కాదు)",
     "te-IN": "అదనపు సహాయం (మీ నోట్స్ నుండి కాదు)",
     "mr": "अतिरिक्त मदत (तुमच्या नोट्समधून नाही)",
     "mr-IN": "अतिरिक्त मदत (तुमच्या नोट्समधून नाही)",
-    "bn": "অতিরিক্ত সাহায্য (আপনার নোটের বাইরে)",
-    "bn-IN": "অতিরিক্ত সাহায্য (আপনার নোটের বাইরে)",
-    "gu": "વધારાની મદદ (તમારી નોંધો બહારથી)",
-    "gu-IN": "વધારાની મદદ (તમારી નોંધો બહારથી)",
+    "ml": "അധിക സഹായം (നിങ്ങളുടെ കുറിപ്പുകളിൽ നിന്നല്ല)",
+    "ml-IN": "അധിക സഹായം (നിങ്ങളുടെ കുറിപ്പുകളിൽ നിന്നല്ല)",
 }
 
 
@@ -271,6 +268,11 @@ class VisionService:
         api_key = settings.OPENAI_API_KEY
         if not api_key or api_key in ["mock", "test", ""] or api_key.startswith("your_openai"):
             reason = "OpenAI API key is not configured on the server."
+            logger.warning(f"Page {page_number} Stage A: {reason}")
+            return cls.generate_fallback_stage_a(ocr_text=ocr_text, page_number=page_number), False, reason
+
+        if not image_path or not image_path.exists():
+            reason = "Page image expired from disk, reading from saved text."
             logger.warning(f"Page {page_number} Stage A: {reason}")
             return cls.generate_fallback_stage_a(ocr_text=ocr_text, page_number=page_number), False, reason
 

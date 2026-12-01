@@ -14,7 +14,7 @@ import {
   Subtitles,
   Keyboard,
 } from 'lucide-react';
-import { SUPPORTED_LANGUAGES } from '@/lib/speech';
+import { LanguageCode, SUPPORTED_LANGUAGES } from '@/lib/languages';
 
 interface AudioControlsProps {
   isPlaying: boolean;
@@ -22,7 +22,7 @@ interface AudioControlsProps {
   rate: number;
   currentBlockIndex: number;
   totalBlocks: number;
-  selectedLanguage: string;
+  selectedLanguage: LanguageCode;
   selectedDetailLevel?: string;
   showCaptions: boolean;
   onPlay: () => void;
@@ -33,7 +33,7 @@ interface AudioControlsProps {
   onNext: () => void;
   onPrevious: () => void;
   onChangeRate: (rate: number) => void;
-  onChangeLanguage: (lang: string) => void;
+  onChangeLanguage: (lang: LanguageCode) => void;
   onChangeDetailLevel?: (level: string) => void;
   onToggleCaptions: () => void;
   disabled?: boolean;
@@ -238,13 +238,13 @@ export function AudioControls({
             <select
               id="language-select"
               value={selectedLanguage}
-              onChange={(e) => onChangeLanguage(e.target.value)}
+              onChange={(e) => onChangeLanguage(e.target.value as LanguageCode)}
               className="bg-transparent text-xs text-slate-900 font-bold focus:outline-hidden cursor-pointer"
               aria-label="Select voice language"
             >
               {SUPPORTED_LANGUAGES.map((lang) => (
                 <option key={lang.code} value={lang.code} className="bg-white text-slate-900">
-                  {lang.name === lang.nativeName ? lang.name : `${lang.name} (${lang.nativeName})`}
+                  {lang.label === lang.nativeLabel ? lang.label : `${lang.label} (${lang.nativeLabel})`}
                 </option>
               ))}
             </select>

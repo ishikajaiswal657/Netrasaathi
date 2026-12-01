@@ -46,7 +46,10 @@ def cleanup_stale_processing_jobs(db: Session) -> int:
     return count
 
 
-def process_document_background(document_id: int) -> None:
+def process_document_background(
+    document_id: int,
+    preferred_language: str | None = None,
+) -> None:
     """
     Background worker that executes the entire heavy pipeline asynchronously:
     1. Reads pages (status: 'reading')
@@ -116,20 +119,23 @@ def process_document_background(document_id: int) -> None:
                         page_record.status = "cleaning"
                         db.commit()
 
-                    # Render page at 150 DPI
-                    pix = page.get_pixmap(dpi=150)
+                    # Render page at 200 DPI for crisp OCR
+                    pix = page.get_pixmap(dpi=200)
                     raw_page_path = pages_dir / f"page_{page_idx}_raw.png"
                     pix.save(str(raw_page_path))
 
                     # Scale down if exceeds MAX_IMAGE_DIM to reduce memory and token cost
                     max_dim = settings.MAX_IMAGE_DIM
+                    saved_width = pix.width
+                    saved_height = pix.height
                     with Image.open(raw_page_path) as img:
                         if img.width > max_dim or img.height > max_dim:
                             img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
                             img.save(raw_page_path, "PNG")
+                        saved_width, saved_height = img.size
 
-                    scale_x = pix.width / page.rect.width if page.rect.width else 1.0
-                    scale_y = pix.height / page.rect.height if page.rect.height else 1.0
+                    scale_x = saved_width / page.rect.width if page.rect.width else 1.0
+                    scale_y = saved_height / page.rect.height if page.rect.height else 1.0
 
                     raw_words = page.get_text("words")
                     word_boxes: list[dict[str, Any]] = [
@@ -148,7 +154,10 @@ def process_document_background(document_id: int) -> None:
                     # Extract text: native text first, OCR if absent
                     text = page.get_text().strip()
                     if len(text) < 15:
-                        ocr_text, ocr_boxes = extract_ocr_from_image(raw_page_path)
+                        ocr_text, ocr_boxes = extract_ocr_from_image(
+                            raw_page_path,
+                            preferred_language=preferred_language,
+                        )
                         if ocr_text:
                             text = ocr_text
                             word_boxes = ocr_boxes
@@ -209,9 +218,16 @@ def process_document_background(document_id: int) -> None:
                         rgb_img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
                     rgb_img.save(target_page_path, "PNG")
 
-                ocr_text, ocr_boxes = extract_ocr_from_image(target_page_path)
+                ocr_text, ocr_boxes = extract_ocr_from_image(
+                    target_page_path,
+                    preferred_language=preferred_language,
+                )
                 sanitized_text, pii_count, _ = PrivacyService.redact_text(ocr_text)
-                PrivacyService.redact_page_image(target_page_path, ocr_boxes)
+                PrivacyService.redact_page_image(
+                    target_page_path,
+                    ocr_boxes,
+                    output_path=target_page_path,
+                )
 
                 page_record.image_path = str(target_page_path)
                 page_record.ocr_text = sanitized_text
@@ -228,6 +244,12 @@ def process_document_background(document_id: int) -> None:
             pages = db.query(Page).filter(Page.document_id == doc.id).all()
             failed_pages = [p for p in pages if p.status == "failed"]
             ready_pages = [p for p in pages if p.status == "ready"]
+            saved_block_count = (
+                db.query(Block)
+                .join(Page)
+                .filter(Page.document_id == doc.id)
+                .count()
+            )
 
             if ready_pages:
                 doc.status = "ready"
@@ -235,9 +257,15 @@ def process_document_background(document_id: int) -> None:
                     doc.error_message = f"{len(failed_pages)} of {len(pages)} pages had processing issues."
                 else:
                     doc.error_message = None
+            elif saved_block_count > 0:
+                # Grounded raw OCR fallback saved blocks even when AI Vision was unavailable
+                doc.status = "ready"
+                doc.error_message = (
+                    "Using raw text from your document because AI vision explanation is currently unavailable."
+                )
             elif failed_pages:
                 doc.status = "failed"
-                doc.error_message = "All pages failed processing."
+                doc.error_message = failed_pages[0].error_message or "All pages failed processing."
             else:
                 doc.status = "ready"
 

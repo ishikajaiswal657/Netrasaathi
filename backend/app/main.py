@@ -118,7 +118,8 @@ if not os.environ.get("TESTING"):
     init_db()
 
 # Enable CORS for the Next.js frontend (local dev, Vercel production, and project preview deployments)
-cors_origins_env = os.environ.get("CORS_ORIGINS", "")
+settings_for_cors = get_settings()
+cors_origins_env = os.environ.get("CORS_ORIGINS") or getattr(settings_for_cors, "CORS_ORIGINS", "")
 allowed_origins = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",

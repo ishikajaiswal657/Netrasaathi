@@ -1,4 +1,5 @@
 import { ExplanationBlock } from '@/lib/types';
+import { normalizeLanguageCode } from '@/lib/languages';
 
 export interface LocalizedPhrases {
   greeting: string;
@@ -65,25 +66,7 @@ export const LOCALIZED_STRINGS: Record<string, LocalizedPhrases> = {
     finishedReading: 'ഈ പേജിലെ എല്ലാ കാർഡുകളും പൂർത്തിയായി.',
     stopListening: 'ശബ്ദം കേൾക്കുന്നത് നിർത്തി.',
   },
-  'es-ES': {
-    greeting: 'Modo de voz de Netrasaathi listo. Pide cualquier diagrama, flujo o concepto que desees explicar.',
-    langChanged: 'Idioma cambiado a español.',
-    listening: 'Escuchando tu voz... Habla con claridad.',
-    readyRead: '¡Listo! Tarjetas explicativas detalladas y diagramas generados.',
-    readingCard: 'Leyendo tarjeta',
-    finishedReading: 'Has terminado de leer todas las tarjetas de esta página.',
-    stopListening: 'Escucha de voz pausada.',
-  },
   'en-IN': {
-    greeting: 'Direct voice mode ready. Speak the diagram, flowchart, or concept you want explained.',
-    langChanged: 'Voice language set to English.',
-    listening: 'Listening to your voice... Speak clearly.',
-    readyRead: 'Ready! Detailed step-by-step visual cards and flowcharts prepared.',
-    readingCard: 'Reading card',
-    finishedReading: 'Finished reading all cards on this page.',
-    stopListening: 'Voice listening paused.',
-  },
-  'en-US': {
     greeting: 'Direct voice mode ready. Speak the diagram, flowchart, or concept you want explained.',
     langChanged: 'Voice language set to English.',
     listening: 'Listening to your voice... Speak clearly.',
@@ -95,7 +78,8 @@ export const LOCALIZED_STRINGS: Record<string, LocalizedPhrases> = {
 };
 
 export function getLocalizedStrings(langCode: string): LocalizedPhrases {
-  return LOCALIZED_STRINGS[langCode] || LOCALIZED_STRINGS['en-IN'];
+  const normalized = normalizeLanguageCode(langCode);
+  return LOCALIZED_STRINGS[normalized] || LOCALIZED_STRINGS['en-IN'];
 }
 
 // Multilingual in-depth concept generator for Direct Concept Explainer
@@ -609,7 +593,7 @@ export function generateConceptBlocks(query: string, langCode: string): Explanat
   }
 
   // -------------------------------------------------------------
-  // ENGLISH (en-IN / en-US / Default)
+  // ENGLISH (en-IN / Default)
   // -------------------------------------------------------------
   if (q.includes('osi') || q.includes('network') || q.includes('layer') || q.includes('encapsulation')) {
     return [
@@ -860,10 +844,6 @@ const BLOCK_TRANSLATIONS: Record<string, Record<string, { title: string; text: s
       title: 'ओएसआय संदर्भ मॉडेल संरचना',
       text: 'हा आकृतीसंग्रह संगणक नेटवर्किंगच्या सात स्तरांचे प्रतिनिधित्व करणार्‍या सात रंगीत आयताकृती पेट्यांचा एक उभा संच दाखवतो. सर्वात वर लेयर ७ ॲप्लिकेशन लेयर आहे, जिथे वेब ब्राउझर चालतात. खाली लेयर ६ प्रेझेंटेशन लेयर डेटा फॉरमॅटिंग आणि एन्क्रिप्शन हाताळते. मध्यभागी लेयर ४ ट्रान्सपोर्ट लेयर टीसीपीद्वारे विश्वासार्ह वितरण सुनिश्चित करते. खाली लेयर ३ नेटवर्क लेयर आयपी पत्ते वापरून पॅकेट्स रूट करते. सर्वात खाली लेयर १ फिजिकल लेयर केबल्स आणि सिग्नल्सचे प्रतिनिधित्व करते.',
     },
-    'es-ES': {
-      title: 'Arquitectura del Modelo de Referencia OSI',
-      text: 'Este diagrama muestra una pila vertical de siete cajas rectangulares de colores que representan las siete capas de redes de computadoras. En la parte superior está la Capa 7, la Capa de Aplicación, donde se ejecutan los navegadores web. Abajo está la Capa 6, Presentación, que maneja el formato de datos y cifrado. En el centro está la Capa 4, Transporte, que garantiza la entrega confiable mediante TCP. Abajo está la Capa 3, Red, que enruta paquetes mediante direcciones IP. En la base está la Capa 1, la Capa Física.',
-    },
   },
   'b-101-1-2': {
     'hi-IN': {
@@ -889,10 +869,6 @@ const BLOCK_TRANSLATIONS: Record<string, Record<string, { title: string; text: s
     'mr-IN': {
       title: 'डेटा एनकॅप्सुलेशन संकल्पना',
       text: 'जेव्हा तुम्ही इंटरनेटवर संदेश पाठवता, तेव्हा प्रत्येक स्तर तुमच्या डेटाभोवती हेडर नावाच्या अतिरिक्त सूचना गुंडाळतो. हे एका पत्राला लिफाफ्यात ठेवून पोस्टाच्या गाडीत पाठवण्यासारखे आहे. संदेश सुरक्षितपणे पोहोचण्यासाठी आवश्यक ते सर्व मार्गदर्शक टॅग्ज यामध्ये जोडले जातात.',
-    },
-    'es-ES': {
-      title: 'Concepto de Encapsulación de Datos',
-      text: 'Cuando envías un mensaje por internet, cada capa envuelve tus datos con instrucciones adicionales llamadas encabezados. Es como colocar una carta dentro de un sobre y luego dentro de un paquete postal.',
     },
   },
   'b-101-1-3': {
@@ -920,10 +896,6 @@ const BLOCK_TRANSLATIONS: Record<string, Record<string, { title: string; text: s
       title: 'तुलना: लेयर २ डेटा लिंक विरुद्ध लेयर ४ ट्रान्सपोर्ट',
       text: 'हा तक्ता डेटा लिंक आणि ट्रान्सपोर्ट लेयरची तुलना करतो. डेटा लिंक मॅक पत्ते वापरते, तर ट्रान्सपोर्ट पोर्ट क्रमांक वापरते. डेटा लिंक थेट जोडलेल्या उपकरणांमध्ये कार्य करते, तर ट्रान्सपोर्ट शेवटपर्यंत सुरक्षित वितरण करते.',
     },
-    'es-ES': {
-      title: 'Comparación: Capa 2 Enlace de Datos vs Capa 4 Transporte',
-      text: 'Esta tabla compara la capa de Enlace de Datos y la de Transporte. Enlace de Datos utiliza direcciones físicas MAC en la red local, mientras que Transporte utiliza números de puerto para comunicarse con programas específicos.',
-    },
   },
 };
 
@@ -937,9 +909,10 @@ export function getLocalizedBlock(
   langCode: string,
   isDemoDocument: boolean = false
 ): { title: string; text: string } {
+  const normalized = normalizeLanguageCode(langCode);
   const blockId = String(block.id || '');
-  if (isDemoDocument && BLOCK_TRANSLATIONS[blockId] && BLOCK_TRANSLATIONS[blockId][langCode]) {
-    return BLOCK_TRANSLATIONS[blockId][langCode];
+  if (isDemoDocument && BLOCK_TRANSLATIONS[blockId] && BLOCK_TRANSLATIONS[blockId][normalized]) {
+    return BLOCK_TRANSLATIONS[blockId][normalized];
   }
   return {
     title: block.title || '',

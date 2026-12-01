@@ -1,11 +1,16 @@
 # Production Dockerfile for Netrasaathi Backend on Render / Railway
 FROM python:3.11-slim
 
-# Install system dependencies for Tesseract OCR and image processing
+# Install system dependencies for Tesseract OCR (all 7 supported languages) and image processing
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr \
     tesseract-ocr-eng \
     tesseract-ocr-hin \
+    tesseract-ocr-ben \
+    tesseract-ocr-tam \
+    tesseract-ocr-tel \
+    tesseract-ocr-mar \
+    tesseract-ocr-mal \
     libgl1 \
     libglib2.0-0 \
     build-essential \
@@ -14,14 +19,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install Python requirements
-COPY requirements.txt .
+# Install Python requirements from backend/requirements.txt
+COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt && \
-    python -m spacy download en_core_web_sm || true
+    python -m spacy download en_core_web_sm
 
-# Copy entire repository source
-COPY . .
+# Copy Alembic config and backend application code
+COPY alembic.ini .
+COPY backend/ ./backend/
 
 # Set environment variables for Python module resolution
 ENV PYTHONPATH="/app:/app/backend"
@@ -34,5 +40,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -f http://localhost:${PORT:-8000}/health || exit 1
 
-# Start FastAPI with single Uvicorn worker to stay safely within 512MB RAM on Render
-CMD ["sh", "-c", "uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]
+# Apply database migrations automatically and start FastAPI with single Uvicorn worker for 512MB RAM
+CMD ["sh", "-c", "alembic upgrade head && uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]

@@ -6,6 +6,7 @@
  */
 
 import { getToken, removeToken, setCurrentUser } from './auth';
+import { LanguageCode, normalizeLanguageCode } from './languages';
 import {
   AuthResponse,
   SignupResponse,
@@ -26,10 +27,36 @@ import {
   MOCK_AUDIT_LOGS,
 } from './mock-data';
 
-const BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  'http://localhost:8000';
+/**
+ * Resolves the backend API base URL from NEXT_PUBLIC_API_URL (or NEXT_PUBLIC_API_BASE_URL).
+ * In production, never falls back to localhost so missing config fails visibly.
+ */
+export function resolveApiBaseUrl(
+  env: {
+    NEXT_PUBLIC_API_URL?: string;
+    NEXT_PUBLIC_API_BASE_URL?: string;
+    NODE_ENV?: string;
+  } = {
+    NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
+    NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL,
+    NODE_ENV: process.env.NODE_ENV,
+  }
+): string {
+  const configured = (env.NEXT_PUBLIC_API_URL || env.NEXT_PUBLIC_API_BASE_URL || '').trim();
+  const isProd = env.NODE_ENV === 'production';
+
+  if (configured) {
+    const cleaned = configured.replace(/\/+$/, '');
+    if (isProd && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(cleaned)) {
+      return '';
+    }
+    return cleaned;
+  }
+
+  return isProd ? '' : 'http://localhost:8000';
+}
+
+const BASE_URL = resolveApiBaseUrl();
 const MOCK_STORAGE_KEY = 'netrasaathi_use_mock_mode';
 
 /**
@@ -84,6 +111,13 @@ async function request<T>(
     headers.set('Content-Type', 'application/json');
   }
 
+  if (!BASE_URL) {
+    throw new ApiError(
+      'Cannot reach the backend server because the API URL is not configured for production. Please set NEXT_PUBLIC_API_URL.',
+      0
+    );
+  }
+
   const url = `${BASE_URL}${endpoint}`;
 
   let response: Response;
@@ -92,11 +126,9 @@ async function request<T>(
       ...options,
       headers,
     });
-  } catch (err: unknown) {
-    const errorMsg =
-      err instanceof Error ? err.message : 'Unknown network failure';
+  } catch {
     throw new ApiError(
-      `Network error connecting to backend: ${errorMsg}. Please verify your connection or retry.`,
+      'Cannot reach the backend server right now. The cloud backend may be waking up or your connection was interrupted. Please wait a moment and try again.',
       0
     );
   }
@@ -400,12 +432,20 @@ export const api = {
    * Upload Document (PDF, JPG, PNG)
    * Route: POST /documents
    */
-  async uploadDocument(file: File, token?: string | null, signal?: AbortSignal): Promise<DocumentItem> {
+  async uploadDocument(
+    file: File,
+    token?: string | null,
+    signal?: AbortSignal,
+    language?: string
+  ): Promise<DocumentItem> {
     if (isMockModeActive()) {
       return mockAdapter.uploadDocument(file);
     }
     const formData = new FormData();
     formData.append('file', file);
+    if (language) {
+      formData.append('language', language);
+    }
 
     return request<DocumentItem>(
       '/documents',
@@ -496,20 +536,21 @@ export const api = {
   async getPageExplanation(
     documentId: string | number,
     pageNumber: number,
-    language: string = 'en-IN',
+    language: LanguageCode | string = 'en-IN',
     detailLevel: string = 'detailed',
     token?: string | null
   ): Promise<PageExplanationResponse> {
+    const normalizedLang = normalizeLanguageCode(language);
     if (isMockModeActive()) {
       const base = await mockAdapter.getDocumentBlocks(documentId, pageNumber);
       return {
         ...base,
-        language,
+        language: normalizedLang,
         detail_level: detailLevel,
         one_line_summary: base.blocks[0]?.title || 'Study notes overview',
       };
     }
-    const cleanLang = encodeURIComponent(language);
+    const cleanLang = encodeURIComponent(normalizedLang);
     const cleanLevel = encodeURIComponent(detailLevel);
     return request<PageExplanationResponse>(
       `/documents/${documentId}/pages/${pageNumber}/explanation?lang=${cleanLang}&level=${cleanLevel}`,

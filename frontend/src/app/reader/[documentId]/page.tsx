@@ -14,8 +14,15 @@ import {
   createSpeechRecognizer,
   SpeechRecognizerInstance,
   isSpeechRecognitionSupported,
-  SUPPORTED_LANGUAGES,
 } from '@/lib/speech';
+import {
+  DEFAULT_LANGUAGE_CODE,
+  getStoredLanguageCode,
+  LanguageCode,
+  normalizeLanguageCode,
+  saveStoredLanguageCode,
+  SUPPORTED_LANGUAGES,
+} from '@/lib/languages';
 import { getLocalizedBlock, getLocalizedStrings } from '@/lib/multilingual';
 import { useAnnounce } from '@/components/accessibility/LiveAnnouncer';
 import { AudioControls } from '@/components/player/AudioControls';
@@ -56,9 +63,10 @@ function ReaderView() {
   const [isPaused, setIsPaused] = useState(false);
   const [rate, setRate] = useState(1.0);
   const [currentBlockIndex, setCurrentBlockIndex] = useState(0);
-  const [selectedLanguage, setSelectedLanguage] = useState('en-IN');
+  const [selectedLanguage, setSelectedLanguage] = useState<LanguageCode>(DEFAULT_LANGUAGE_CODE);
   const [detailLevel, setDetailLevel] = useState('detailed');
   const [isPreparingExplanation, setIsPreparingExplanation] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState('');
   const [showCaptions, setShowCaptions] = useState(true);
   const [currentCaptionText, setCurrentCaptionText] = useState('');
 
@@ -78,9 +86,15 @@ function ReaderView() {
   const blocksRef = useRef<ExplanationBlock[]>([]);
   const currentIdxRef = useRef(0);
   const rateRef = useRef(1.0);
-  const langRef = useRef('en-IN');
+  const langRef = useRef<LanguageCode>(DEFAULT_LANGUAGE_CODE);
   const detailLevelRef = useRef('detailed');
   const playBlockRef = useRef<(idx: number) => void>(() => {});
+
+  useEffect(() => {
+    const storedLang = getStoredLanguageCode();
+    setSelectedLanguage(storedLang);
+    langRef.current = storedLang;
+  }, []);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -141,6 +155,10 @@ function ReaderView() {
       speakText(textToSpeak, {
         rate: rateRef.current,
         lang: langRef.current,
+        onVoiceFallback: (msg) => {
+          setVoiceNotice(msg);
+          announcePolite(msg);
+        },
         onStart: () => {
           setIsPlaying(true);
           setIsPaused(false);
@@ -320,10 +338,12 @@ function ReaderView() {
   );
 
   const handleChangeLanguage = useCallback(
-    async (newLang: string) => {
+    async (newLangInput: LanguageCode) => {
+      const newLang = saveStoredLanguageCode(normalizeLanguageCode(newLangInput));
       stopSpeech();
       setIsPlaying(false);
       setIsPaused(false);
+      setVoiceNotice('');
       setSelectedLanguage(newLang);
       langRef.current = newLang;
 
@@ -422,7 +442,9 @@ function ReaderView() {
   // Voice Commands Hands-Free Listener
   const toggleVoiceCommands = useCallback(() => {
     if (!isSpeechRecognitionSupported()) {
-      announceAssertive('Voice commands are not supported in this browser. Please use Google Chrome or Edge.');
+      const msg = 'Voice commands are not supported in this browser (for example Firefox). Please use Chrome or Edge, or use keyboard shortcuts.';
+      setVoiceNotice(msg);
+      announceAssertive(msg);
       return;
     }
 
@@ -780,6 +802,25 @@ function ReaderView() {
                 {currentCaptionText}
               </p>
             </div>
+          </aside>
+        )}
+
+        {/* Voice Fallback or Browser Speech Support Notice */}
+        {voiceNotice && (
+          <aside
+            role="status"
+            aria-live="polite"
+            className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950 flex items-center justify-between gap-3 shadow-xs"
+          >
+            <p className="text-xs sm:text-sm font-medium">{voiceNotice}</p>
+            <button
+              type="button"
+              onClick={() => setVoiceNotice('')}
+              className="p-1 rounded-lg hover:bg-amber-200/60 text-amber-800 cursor-pointer"
+              aria-label="Dismiss voice notice"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </aside>
         )}
 

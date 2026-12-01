@@ -49,6 +49,10 @@ try:
 
         # OCR configuration
         TESSERACT_CMD: str = "tesseract"
+        OCR_LANGUAGES: str = "eng+hin+ben+tam+tel+mar+mal"
+
+        # CORS configuration
+        CORS_ORIGINS: str = "https://netrasaathi-app.vercel.app,http://localhost:3000"
 
         # Read .env file from project root if it exists
         model_config = SettingsConfigDict(
@@ -97,6 +101,11 @@ except ImportError:
         ALLOWED_EXTENSIONS: str = os.getenv("ALLOWED_EXTENSIONS", "pdf,jpg,jpeg,png")
 
         TESSERACT_CMD: str = os.getenv("TESSERACT_CMD", "tesseract")
+        OCR_LANGUAGES: str = os.getenv("OCR_LANGUAGES", "eng+hin+ben+tam+tel+mar+mal")
+        CORS_ORIGINS: str = os.getenv(
+            "CORS_ORIGINS",
+            "https://netrasaathi-app.vercel.app,http://localhost:3000",
+        )
 
         def get_allowed_extensions_list(self) -> list[str]:
             """Returns allowed file extensions as a lower-case list."""

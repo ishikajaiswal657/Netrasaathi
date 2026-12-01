@@ -1,11 +1,16 @@
 # Production Dockerfile for Netrasaathi Backend on Render / Railway
 FROM python:3.11-slim
 
-# Install system dependencies for Tesseract OCR and image processing
+# Install system dependencies for Tesseract OCR (all 7 supported languages) and image processing
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr \
     tesseract-ocr-eng \
     tesseract-ocr-hin \
+    tesseract-ocr-ben \
+    tesseract-ocr-tam \
+    tesseract-ocr-tel \
+    tesseract-ocr-mar \
+    tesseract-ocr-mal \
     libgl1 \
     libglib2.0-0 \
     build-essential \
@@ -18,7 +23,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt && \
-    python -m spacy download en_core_web_sm || true
+    python -m spacy download en_core_web_sm
 
 # Copy application source code into both /app and /app/backend to guarantee all import paths resolve
 COPY . /app/backend/

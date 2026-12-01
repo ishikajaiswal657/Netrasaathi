@@ -405,6 +405,41 @@ class TestVisionService(unittest.TestCase):
             original_bytes = f.read()
         self.assertEqual(decoded_bytes, original_bytes)
 
+    def test_supported_languages_strictly_seven_without_spanish_or_en_us(self):
+        """Backend language list must have exact 7 approved languages and no Spanish or en-US."""
+        from backend.app.services.languages import SUPPORTED_LANGUAGE_CODES
+        from backend.app.services.vision import EXTRA_HELP_LABELS
+
+        self.assertEqual(len(SUPPORTED_LANGUAGE_CODES), 7)
+        self.assertEqual(
+            list(SUPPORTED_LANGUAGE_CODES),
+            ["en-IN", "hi-IN", "bn-IN", "ta-IN", "te-IN", "mr-IN", "ml-IN"],
+        )
+        self.assertNotIn("es", SUPPORTED_LANGUAGE_CODES)
+        self.assertNotIn("es-ES", SUPPORTED_LANGUAGE_CODES)
+        self.assertNotIn("en-US", SUPPORTED_LANGUAGE_CODES)
+        self.assertNotIn("es-ES", EXTRA_HELP_LABELS)
+        self.assertNotIn("en-US", EXTRA_HELP_LABELS)
+        self.assertIn("ml-IN", EXTRA_HELP_LABELS)
+
+    def test_ocr_language_resolution_falls_back_to_eng_when_missing(self):
+        """OCR language resolution uses installed packs, prioritizes preferred language, and falls back to eng."""
+        from backend.app.services.reader import resolve_ocr_languages
+
+        # Only 'eng' installed on host -> falls back cleanly to 'eng'
+        with patch("backend.app.services.reader.pytesseract.get_languages", return_value=["eng"]):
+            self.assertEqual(resolve_ocr_languages(), "eng")
+            self.assertEqual(resolve_ocr_languages(preferred_language="ml-IN"), "eng")
+
+        # Missing all configured languages -> falls back cleanly to 'eng'
+        with patch("backend.app.services.reader.pytesseract.get_languages", return_value=["osd"]):
+            self.assertEqual(resolve_ocr_languages(), "eng")
+
+        # When hin and eng are installed and user selects Hindi -> hin comes first with eng included
+        with patch("backend.app.services.reader.pytesseract.get_languages", return_value=["eng", "hin", "tam"]):
+            resolved = resolve_ocr_languages(preferred_language="hi-IN")
+            self.assertTrue(resolved.startswith("hin+eng"))
+
 
 if __name__ == "__main__":
     unittest.main()

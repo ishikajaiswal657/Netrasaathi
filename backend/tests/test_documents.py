@@ -297,6 +297,48 @@ class TestDocumentUploadAndReading(unittest.TestCase):
         self.assertIn("blocks", data)
         self.assertIsInstance(data["blocks"], list)
 
+        # Unsupported languages such as Spanish or en-US must be rejected cleanly
+        bad_es = self.client.get(
+            f"/documents/{doc_id}/pages/1/explanation?lang=es-ES&level=standard",
+            headers=self.headers_a
+        )
+        self.assertEqual(bad_es.status_code, 400)
+
+        bad_us = self.client.get(
+            f"/documents/{doc_id}/pages/1/explanation?lang=en-US&level=standard",
+            headers=self.headers_a
+        )
+        self.assertEqual(bad_us.status_code, 400)
+
+    def test_upload_pipeline_saves_pages_and_blocks_without_openai_key(self):
+        """Uploading a sample PDF with no OpenAI key must finish using raw OCR fallback and save pages + blocks."""
+        from backend.app.services.pipeline import process_document_background
+
+        pdf_bytes = create_sample_pdf()
+        upload_res = self.client.post(
+            "/documents",
+            headers=self.headers_a,
+            files={"file": ("no_key_sample.pdf", pdf_bytes, "application/pdf")},
+        )
+        self.assertEqual(upload_res.status_code, 201)
+        doc_id = upload_res.json()["id"]
+
+        # Execute background processing explicitly under OPENAI_API_KEY='mock'
+        process_document_background(doc_id)
+
+        db = TestingSessionLocal()
+        try:
+            doc = db.query(Document).filter(Document.id == doc_id).first()
+            self.assertIsNotNone(doc)
+            self.assertEqual(doc.status, "ready")
+            pages = db.query(Page).filter(Page.document_id == doc_id).order_by(Page.page_number).all()
+            self.assertEqual(len(pages), 2)
+            blocks_p1 = db.query(Block).filter(Block.page_id == pages[0].id).all()
+            self.assertGreaterEqual(len(blocks_p1), 1)
+            self.assertIn("Accessible AI Study Assistant", blocks_p1[0].explanation_text)
+        finally:
+            db.close()
+
     def test_secure_page_image_serving_for_owner(self):
         """Verifies that the authenticated document owner can fetch page images."""
         pdf_bytes = create_sample_pdf()

@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 from logging.config import fileConfig
@@ -32,8 +33,9 @@ if config.config_file_name is not None:
 # Target metadata for autogenerate support
 target_metadata = Base.metadata
 
-# Dynamic database URL from settings
-db_url = normalize_database_url(get_settings().DATABASE_URL)
+# Dynamic database URL from environment or app settings (handles postgres:// -> postgresql://)
+raw_db_url = os.environ.get("DATABASE_URL") or get_settings().DATABASE_URL
+db_url = normalize_database_url(raw_db_url)
 config.set_main_option("sqlalchemy.url", db_url)
 
 # other values from the config, defined by the needs of env.py,

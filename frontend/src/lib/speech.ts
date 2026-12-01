@@ -5,32 +5,30 @@
  * word boundary tracking for visual captions, and hands-free voice command parsing.
  */
 
-export interface SupportedLanguage {
-  code: string;
-  name: string;
-  nativeName: string;
-}
+import { resolveApiBaseUrl } from './api';
+import {
+  DEFAULT_LANGUAGE_CODE,
+  getLanguageOption,
+  LanguageCode,
+  LanguageOption,
+  normalizeLanguageCode,
+  SUPPORTED_LANGUAGES,
+} from './languages';
 
-export const SUPPORTED_LANGUAGES: SupportedLanguage[] = [
-  { code: 'en-IN', name: 'English (India)', nativeName: 'English (India)' },
-  { code: 'en-US', name: 'English (US)', nativeName: 'English (US)' },
-  { code: 'hi-IN', name: 'Hindi', nativeName: 'हिन्दी' },
-  { code: 'bn-IN', name: 'Bengali', nativeName: 'বাংলা' },
-  { code: 'ta-IN', name: 'Tamil', nativeName: 'தமிழ்' },
-  { code: 'te-IN', name: 'Telugu', nativeName: 'తెలుగు' },
-  { code: 'mr-IN', name: 'Marathi', nativeName: 'मराठी' },
-  { code: 'ml-IN', name: 'Malayalam', nativeName: 'മലയാളം' },
-  { code: 'es-ES', name: 'Spanish', nativeName: 'Español' },
-];
+export type { LanguageCode, LanguageOption };
+export { SUPPORTED_LANGUAGES, DEFAULT_LANGUAGE_CODE, normalizeLanguageCode };
+
+export type SupportedLanguage = LanguageOption;
 
 export interface SpeechOptions {
   rate?: number; // 0.75, 1.0, 1.25, 1.5
   pitch?: number; // 0.8 - 1.2
-  lang?: string; // Language code, e.g. 'en-IN', 'hi-IN'
+  lang?: string; // Language code, e.g. 'en-IN', 'hi-IN', 'ml-IN'
   onBoundary?: (charIndex: number, length?: number) => void;
   onStart?: () => void;
   onEnd?: () => void;
   onError?: (err: unknown) => void;
+  onVoiceFallback?: (message: string) => void;
 }
 
 export function isSpeechSynthesisSupported(): boolean {
@@ -111,14 +109,16 @@ export async function playBackendTTS(
   currentAbortController = controller;
 
   try {
-    const apiBase =
-      process.env.NEXT_PUBLIC_API_BASE_URL ||
-      process.env.NEXT_PUBLIC_API_URL ||
-      'http://localhost:8000';
+    const apiBase = resolveApiBaseUrl();
+    if (!apiBase) {
+      clearTimeout(timeoutId);
+      return false;
+    }
 
+    const normalizedLang = normalizeLanguageCode(options.lang);
     const payload = JSON.stringify({
       text,
-      lang: options.lang || 'en-IN',
+      lang: normalizedLang,
       speed: options.rate || 1.0,
       voice: 'nova',
     });
@@ -226,15 +226,52 @@ export function getAvailableVoices(): SpeechSynthesisVoice[] {
 }
 
 /**
- * Finds the best voice matching the chosen language code and script.
- * If text is English (Latin script) but the user selected Hindi, an Indian English
- * voice (en-IN) is returned so pronunciation is authentic and non-garbled.
+ * Waits for the browser's 'voiceschanged' event before selecting a speech voice.
+ * Resolves immediately when voices are already loaded or after a short timeout.
  */
-export function findVoiceForLanguage(langCode: string, sampleText?: string): SpeechSynthesisVoice | null {
-  const voices = getAvailableVoices();
+export function waitForVoices(timeoutMs: number = 1200): Promise<SpeechSynthesisVoice[]> {
+  if (!isSpeechSynthesisSupported()) return Promise.resolve([]);
+
+  const initial = window.speechSynthesis.getVoices();
+  if (initial && initial.length > 0) {
+    cachedVoices = initial;
+    return Promise.resolve(initial);
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.speechSynthesis.removeEventListener('voiceschanged', handleVoicesChanged);
+      const voices = window.speechSynthesis.getVoices();
+      if (voices && voices.length > 0) {
+        cachedVoices = voices;
+      }
+      resolve(voices && voices.length > 0 ? voices : cachedVoices);
+    };
+
+    const handleVoicesChanged = () => finish();
+    window.speechSynthesis.addEventListener('voiceschanged', handleVoicesChanged);
+    setTimeout(finish, timeoutMs);
+  });
+}
+
+/**
+ * Finds the best voice matching the chosen language code and script.
+ * If text is English (Latin script) but the user selected Hindi/Malayalam/etc.,
+ * an Indian English voice (en-IN) is chosen so English words remain clear.
+ */
+export function findVoiceForLanguage(
+  langCode: string,
+  sampleText?: string,
+  providedVoices?: SpeechSynthesisVoice[]
+): SpeechSynthesisVoice | null {
+  const voices = providedVoices || getAvailableVoices();
   if (!voices || voices.length === 0) return null;
 
-  let normalizedTarget = langCode.replace('_', '-').toLowerCase();
+  const option = getLanguageOption(langCode);
+  let normalizedTarget = option.speechSynthesisLocale.replace('_', '-').toLowerCase();
 
   // If text is purely Latin script but target is Indic, choose en-IN so English is spoken clearly
   if (sampleText && detectScript(sampleText) === 'latin' && !normalizedTarget.startsWith('en')) {
@@ -243,24 +280,23 @@ export function findVoiceForLanguage(langCode: string, sampleText?: string): Spe
 
   const prefix = normalizedTarget.split('-')[0];
 
-  // 1. Exact match on language tag (e.g. 'hi-in' === 'hi-in')
+  // 1. Exact match on language tag (e.g. 'hi-in' === 'hi-in', 'ml-in' === 'ml-in')
   const exact = voices.find((v) => v.lang.replace('_', '-').toLowerCase() === normalizedTarget);
   if (exact) return exact;
 
-  // 2. Prefix match on language tag (e.g. 'hi' in 'hi-in')
+  // 2. Prefix match on language tag (e.g. 'ml' in 'ml-in')
   const matchedPrefix = voices.find((v) => v.lang.replace('_', '-').toLowerCase().startsWith(prefix));
   if (matchedPrefix) return matchedPrefix;
 
   // 3. Name match for multilingual voices on Chrome/Edge
   const langKeywords: Record<string, string[]> = {
     hi: ['hindi', 'हिन्दी', 'swara', 'madhur'],
-    ta: ['tamil', 'தமிழ்', 'valluvar'],
-    te: ['telugu', 'తెలుగు', 'mohan'],
-    bn: ['bengali', 'বাংলা', 'bashkar'],
-    mr: ['marathi', 'मराठी', 'aarohi'],
-    ml: ['malayalam', 'മലയാളം', 'midhun'],
-    es: ['spanish', 'español'],
-    en: ['india', 'ravi', 'heera', 'neerja', 'prabhat', 'natural'],
+    ta: ['tamil', 'தமிழ்', 'valluvar', 'pallavi'],
+    te: ['telugu', 'తెలుగు', 'mohan', 'shruti'],
+    bn: ['bengali', 'বাংলা', 'bashkar', 'tanishaa'],
+    mr: ['marathi', 'मराठी', 'aarohi', 'manohar'],
+    ml: ['malayalam', 'മലയാളം', 'midhun', 'sobhana', 'ml-in'],
+    en: ['india', 'indian', 'ravi', 'heera', 'neerja', 'prabhat', 'en-in'],
   };
 
   const keywords = langKeywords[prefix];
@@ -276,8 +312,20 @@ export function findVoiceForLanguage(langCode: string, sampleText?: string): Spe
 }
 
 /**
+ * Returns the browser default voice if available, falling back to first installed voice.
+ */
+export function getDefaultBrowserVoice(
+  providedVoices?: SpeechSynthesisVoice[]
+): SpeechSynthesisVoice | null {
+  const voices = providedVoices || getAvailableVoices();
+  if (!voices || voices.length === 0) return null;
+  return voices.find((v) => v.default) || voices[0] || null;
+}
+
+/**
  * Speaks the provided text using fast sentence-chunked speech synthesis.
- * Plays the first sentence instantly without network delay and queues subsequent sentences smoothly.
+ * Waits for 'voiceschanged' before picking a voice, and falls back to the default voice
+ * with a friendly notice if the requested language voice is not installed.
  */
 export async function speakText(text: string, options: SpeechOptions = {}): Promise<void> {
   // Hard stop any ongoing speech or audio immediately
@@ -290,15 +338,18 @@ export async function speakText(text: string, options: SpeechOptions = {}): Prom
   const sentences = splitIntoSentences(text);
   if (sentences.length === 0) return;
 
+  const requestedOption = getLanguageOption(options.lang);
   const script = detectScript(text);
-  const targetLang =
-    script === 'latin' && options.lang && !options.lang.startsWith('en')
+  const effectiveLangCode: LanguageCode =
+    script === 'latin' && requestedOption.code !== 'en-IN'
       ? 'en-IN'
-      : options.lang || 'en-IN';
+      : requestedOption.code;
+  const effectiveOption = getLanguageOption(effectiveLangCode);
+  const targetLocale = effectiveOption.speechSynthesisLocale;
 
   // Optional: Attempt backend neural TTS ONLY if explicitly enabled
   if (process.env.NEXT_PUBLIC_ENABLE_BACKEND_TTS === 'true') {
-    const success = await playBackendTTS(text, { ...options, lang: targetLang }, playbackId);
+    const success = await playBackendTTS(text, { ...options, lang: effectiveLangCode }, playbackId);
     if (playbackId !== currentPlaybackId) return;
     if (success) return;
   }
@@ -306,11 +357,21 @@ export async function speakText(text: string, options: SpeechOptions = {}): Prom
   // Instant browser Web Speech API playback with sentence chunking
   if (!isSpeechSynthesisSupported()) {
     console.warn('SpeechSynthesis is not supported in this browser.');
-    options.onError?.('SpeechSynthesis is not supported in this browser.');
+    options.onError?.('Speech playback is not supported in this browser.');
     return;
   }
 
-  const matchedVoice = findVoiceForLanguage(targetLang, text);
+  const availableVoices = await waitForVoices();
+  if (playbackId !== currentPlaybackId) return;
+
+  const matchedVoice = findVoiceForLanguage(effectiveLangCode, text, availableVoices);
+  const selectedVoice = matchedVoice || getDefaultBrowserVoice(availableVoices);
+
+  if (!matchedVoice) {
+    const fallbackNotice = `${effectiveOption.label} voice is not installed in this browser. Falling back to the default voice.`;
+    options.onVoiceFallback?.(fallbackNotice);
+  }
+
   let chunkIndex = 0;
 
   const playNextChunk = () => {
@@ -324,12 +385,12 @@ export async function speakText(text: string, options: SpeechOptions = {}): Prom
     const utterance = new SpeechSynthesisUtterance(currentSentence);
     activeUtterance = utterance;
 
-    utterance.lang = targetLang;
+    utterance.lang = selectedVoice && !matchedVoice ? selectedVoice.lang || targetLocale : targetLocale;
     utterance.rate = Math.max(0.75, Math.min(options.rate ?? 0.95, 1.4));
     utterance.pitch = Math.max(0.8, Math.min(options.pitch ?? 1.0, 1.2));
 
-    if (matchedVoice) {
-      utterance.voice = matchedVoice;
+    if (selectedVoice) {
+      utterance.voice = selectedVoice;
     }
 
     if (chunkIndex === 0) {
@@ -604,13 +665,15 @@ export interface SpeechRecognizerInstance {
  */
 export function createSpeechRecognizer(
   handlers: SpeechRecognizerHandlers,
-  langCode: string = 'en-IN',
+  langCode: string = DEFAULT_LANGUAGE_CODE,
   continuous: boolean = false
 ): SpeechRecognizerInstance | null {
   if (!isSpeechRecognitionSupported()) {
-    handlers.onError('Speech recognition is not supported in this browser. Please type your question.');
+    handlers.onError('Speech recognition is not supported in this browser (for example Firefox). Please type your question or use Chrome or Edge.');
     return null;
   }
+
+  const languageOption = getLanguageOption(langCode);
 
   type SpeechRecognitionClass = new () => {
     continuous: boolean;
@@ -642,7 +705,7 @@ export function createSpeechRecognizer(
   const recognition = new RecognitionClass();
   recognition.continuous = continuous;
   recognition.interimResults = true;
-  recognition.lang = langCode;
+  recognition.lang = languageOption.speechRecognitionLocale;
 
   recognition.onstart = () => {
     handlers.onStart?.();
