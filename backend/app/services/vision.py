@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.config import get_settings
 from backend.app.models.document import Block, Page, PageExplanation
+from backend.app.services.languages import get_language_prompt_name
 
 logger = logging.getLogger("netrasaathi.vision")
 settings = get_settings()
@@ -417,15 +418,16 @@ class VisionService:
             }
             level_text = level_instructions.get(detail_level.lower(), level_instructions["detailed"])
 
+            target_lang_desc = get_language_prompt_name(language)
             system_prompt = (
                 "You are Netrasaathi, an educational accessibility teacher for visually impaired students.\n"
-                f"Your goal is to explain Page {page_number} study material clearly in target language: '{language}'.\n\n"
+                f"Your goal is to explain Page {page_number} study material clearly in target language: {target_lang_desc} (code: '{language}').\n\n"
                 f"{level_text}\n\n"
                 "PEDAGOGICAL & ACCESSIBILITY RULES:\n"
-                "1. Natural Language: Write directly in the requested language in a natural, friendly, conversational teaching tone. "
-                "Do NOT produce a robotic or word-by-word translation.\n"
-                "2. Technical Terms: Keep important technical terms in English in brackets alongside their explanation, "
-                "e.g. in Hindi: 'कंप्यूटर नेटवर्क (Computer Network)' so the student can use them in exams.\n"
+                f"1. Natural Language: Write ALL titles, one_line_summary, from_notes_text, and extra_help_text strictly in {target_lang_desc} in a natural, friendly, conversational teaching tone. "
+                "Never keep the explanation in English or another regional language if a specific Indian language was requested.\n"
+                "2. Technical Terms: Keep important technical terms in English in brackets alongside their explanation in the target script "
+                "so the student can use them in exams.\n"
                 "3. Faithful 'from_notes_text': The 'from_notes_text' field must ONLY explain concepts that are present in the provided Stage A notes. "
                 "Do not copy sentences word-for-word; teach and explain them in clear, simple words.\n"
                 "4. 'extra_help_text': If an analogy, real-world metaphor, or outside mental model would help the student understand, "
@@ -443,7 +445,7 @@ class VisionService:
                 user_msg = (
                     f"Here is the Stage A structured extraction for Page {page_number}:\n\n"
                     f"{stage_a_payload}\n\n"
-                    f"Explain this page in language '{language}' at detail level '{detail_level}'.\n"
+                    f"Explain this page strictly in {target_lang_desc} (language code '{language}') at detail level '{detail_level}'.\n"
                 )
                 if additional_instruction:
                     user_msg += f"\nATTENTION:\n{additional_instruction}\n"
@@ -565,11 +567,12 @@ class VisionService:
     ) -> StageBExplanation | None:
         """Prompts Stage B model once to generate explanations for uncovered Stage A items."""
         try:
+            target_lang_desc = get_language_prompt_name(language)
             missing_payload = json.dumps([i.model_dump() for i in missing_items], indent=2)
             prompt = (
                 f"The following Stage A items from Page {page_number} were omitted from the previous detailed explanation:\n\n"
                 f"{missing_payload}\n\n"
-                f"Explain these specific items in language '{language}' in simple, clear teaching language. "
+                f"Explain these specific items strictly in {target_lang_desc} (language code '{language}') in simple, clear teaching language. "
                 f"Start order_index at {start_order_index}."
             )
             res = client.beta.chat.completions.parse(
@@ -665,6 +668,8 @@ class VisionService:
         if cached_exp:
             try:
                 blocks_data = json.loads(cached_exp.blocks_json)
+                if not blocks_data:
+                    raise ValueError("Empty cached blocks")
                 explanation = StageBExplanation(
                     page_topic=cached_exp.page_topic or stage_a.page_topic,
                     one_line_summary=cached_exp.one_line_summary or "",
@@ -678,9 +683,15 @@ class VisionService:
                     detail_level=detail_level,
                     page_number=page.page_number,
                 )
-                cached_exp.blocks_json = json.dumps([b.model_dump() for b in explanation.blocks])
-                cached_exp.one_line_summary = explanation.one_line_summary
-                db.commit()
+                if b_success and explanation.blocks:
+                    cached_exp.blocks_json = json.dumps([b.model_dump() for b in explanation.blocks])
+                    cached_exp.one_line_summary = explanation.one_line_summary
+                    cached_exp.page_topic = explanation.page_topic
+                    db.commit()
+                else:
+                    page.status = "failed"
+                    page.error_message = b_reason or page.error_message
+                    db.commit()
         else:
             explanation, b_success, b_reason = cls.generate_stage_b_explanation(
                 stage_a=stage_a,
@@ -688,16 +699,21 @@ class VisionService:
                 detail_level=detail_level,
                 page_number=page.page_number,
             )
-            new_exp = PageExplanation(
-                page_id=page.id,
-                language=language,
-                detail_level=detail_level,
-                one_line_summary=explanation.one_line_summary,
-                page_topic=explanation.page_topic,
-                blocks_json=json.dumps([b.model_dump() for b in explanation.blocks]),
-            )
-            db.add(new_exp)
-            db.commit()
+            if b_success and explanation.blocks:
+                new_exp = PageExplanation(
+                    page_id=page.id,
+                    language=language,
+                    detail_level=detail_level,
+                    one_line_summary=explanation.one_line_summary,
+                    page_topic=explanation.page_topic,
+                    blocks_json=json.dumps([b.model_dump() for b in explanation.blocks]),
+                )
+                db.add(new_exp)
+                db.commit()
+            elif not b_success:
+                page.status = "failed"
+                page.error_message = b_reason or page.error_message
+                db.commit()
 
         # Step 3: Populate / Refresh Block records for this page
         db.query(Block).filter(Block.page_id == page.id).delete()

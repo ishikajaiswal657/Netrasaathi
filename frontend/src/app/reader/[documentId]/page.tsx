@@ -88,6 +88,7 @@ function ReaderView() {
   const rateRef = useRef(1.0);
   const langRef = useRef<LanguageCode>(DEFAULT_LANGUAGE_CODE);
   const detailLevelRef = useRef('detailed');
+  const explanationReqIdRef = useRef(0);
   const playBlockRef = useRef<(idx: number) => void>(() => {});
 
   useEffect(() => {
@@ -246,9 +247,18 @@ function ReaderView() {
 
   useEffect(() => {
     let isSubscribed = true;
-    api.getDocumentBlocks(documentId, currentPage)
+    const initialLang = getStoredLanguageCode();
+    setSelectedLanguage(initialLang);
+    langRef.current = initialLang;
+
+    const loadInitial = isDemoDocument
+      ? api.getDocumentBlocks(documentId, currentPage)
+      : api.getPageExplanation(documentId, currentPage, initialLang, detailLevelRef.current);
+
+    loadInitial
       .then((data) => {
         if (isSubscribed) {
+          blocksRef.current = data.blocks || [];
           setPageData(data);
           setIsLoading(false);
           announcePolite(
@@ -340,10 +350,12 @@ function ReaderView() {
   const handleChangeLanguage = useCallback(
     async (newLangInput: LanguageCode) => {
       const newLang = saveStoredLanguageCode(normalizeLanguageCode(newLangInput));
+      const reqId = ++explanationReqIdRef.current;
       stopSpeech();
       setIsPlaying(false);
       setIsPaused(false);
       setVoiceNotice('');
+      setErrorMessage('');
       setSelectedLanguage(newLang);
       langRef.current = newLang;
 
@@ -363,16 +375,24 @@ function ReaderView() {
           newLang,
           detailLevelRef.current
         );
+        if (reqId !== explanationReqIdRef.current) return;
+        blocksRef.current = explanationData.blocks;
+        currentIdxRef.current = 0;
+        setCurrentBlockIndex(0);
         setPageData(explanationData);
         announcePolite(`Explanation loaded in ${newLang}.`);
         if (explanationData.blocks.length > 0) {
           playBlockAtIndex(0);
         }
       } catch (err: unknown) {
+        if (reqId !== explanationReqIdRef.current) return;
         const msg = err instanceof Error ? err.message : 'Could not prepare explanation in selected language.';
+        setErrorMessage(`${msg} Please retry.`);
         announceAssertive(`${msg} Keeping previous text.`);
       } finally {
-        setIsPreparingExplanation(false);
+        if (reqId === explanationReqIdRef.current) {
+          setIsPreparingExplanation(false);
+        }
       }
     },
     [documentId, currentPage, isDemoDocument, announcePolite, announceAssertive, playBlockAtIndex]
@@ -380,9 +400,11 @@ function ReaderView() {
 
   const handleChangeDetailLevel = useCallback(
     async (newLevel: string) => {
+      const reqId = ++explanationReqIdRef.current;
       stopSpeech();
       setIsPlaying(false);
       setIsPaused(false);
+      setErrorMessage('');
       setDetailLevel(newLevel);
       detailLevelRef.current = newLevel;
 
@@ -401,16 +423,24 @@ function ReaderView() {
           langRef.current,
           newLevel
         );
+        if (reqId !== explanationReqIdRef.current) return;
+        blocksRef.current = explanationData.blocks;
+        currentIdxRef.current = 0;
+        setCurrentBlockIndex(0);
         setPageData(explanationData);
         announcePolite(`${newLevel.toUpperCase()} explanation loaded with ${explanationData.blocks.length} cards.`);
         if (explanationData.blocks.length > 0) {
           playBlockAtIndex(0);
         }
       } catch (err: unknown) {
+        if (reqId !== explanationReqIdRef.current) return;
         const msg = err instanceof Error ? err.message : 'Could not prepare explanation for selected detail level.';
+        setErrorMessage(`${msg} Please retry.`);
         announceAssertive(`${msg} Keeping previous text.`);
       } finally {
-        setIsPreparingExplanation(false);
+        if (reqId === explanationReqIdRef.current) {
+          setIsPreparingExplanation(false);
+        }
       }
     },
     [documentId, currentPage, isDemoDocument, announcePolite, announceAssertive, playBlockAtIndex]

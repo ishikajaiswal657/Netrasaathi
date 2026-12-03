@@ -6,14 +6,23 @@ Supports strictly the 7 approved languages and maps them to Tesseract OCR codes.
 from fastapi import HTTPException, status
 
 SUPPORTED_LANGUAGES: tuple[dict[str, str], ...] = (
-    {"code": "en-IN", "label": "English (India)", "tesseract": "eng"},
-    {"code": "hi-IN", "label": "Hindi", "tesseract": "hin"},
-    {"code": "bn-IN", "label": "Bengali", "tesseract": "ben"},
-    {"code": "ta-IN", "label": "Tamil", "tesseract": "tam"},
-    {"code": "te-IN", "label": "Telugu", "tesseract": "tel"},
-    {"code": "mr-IN", "label": "Marathi", "tesseract": "mar"},
-    {"code": "ml-IN", "label": "Malayalam", "tesseract": "mal"},
+    {"code": "en-IN", "label": "English (India)", "tesseract": "eng", "prompt_name": "English (India)"},
+    {"code": "hi-IN", "label": "Hindi", "tesseract": "hin", "prompt_name": "Hindi (हिन्दी, Devanagari script)"},
+    {"code": "bn-IN", "label": "Bengali", "tesseract": "ben", "prompt_name": "Bengali (বাংলা, Bengali script)"},
+    {"code": "ta-IN", "label": "Tamil", "tesseract": "tam", "prompt_name": "Tamil (தமிழ், Tamil script)"},
+    {"code": "te-IN", "label": "Telugu", "tesseract": "tel", "prompt_name": "Telugu (తెలుగు, Telugu script)"},
+    {"code": "mr-IN", "label": "Marathi", "tesseract": "mar", "prompt_name": "Marathi (मराठी, Devanagari script)"},
+    {"code": "ml-IN", "label": "Malayalam", "tesseract": "mal", "prompt_name": "Malayalam (മലയാളം, Malayalam script)"},
 )
+
+
+def get_language_prompt_name(lang: str | None) -> str:
+    """Returns a clear language and script description for AI prompts."""
+    canonical = normalize_language_code(lang)
+    for item in SUPPORTED_LANGUAGES:
+        if item["code"] == canonical:
+            return item["prompt_name"]
+    return "English (India)"
 
 SUPPORTED_LANGUAGE_CODES: tuple[str, ...] = tuple(item["code"] for item in SUPPORTED_LANGUAGES)
 

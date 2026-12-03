@@ -105,7 +105,7 @@ export async function playBackendTTS(
   if (playbackId !== currentPlaybackId) return false;
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 1500);
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
   currentAbortController = controller;
 
   try {
@@ -347,24 +347,31 @@ export async function speakText(text: string, options: SpeechOptions = {}): Prom
   const effectiveOption = getLanguageOption(effectiveLangCode);
   const targetLocale = effectiveOption.speechSynthesisLocale;
 
-  // Optional: Attempt backend neural TTS ONLY if explicitly enabled
-  if (process.env.NEXT_PUBLIC_ENABLE_BACKEND_TTS === 'true') {
+  const availableVoices = isSpeechSynthesisSupported() ? await waitForVoices() : [];
+  if (playbackId !== currentPlaybackId) return;
+
+  const matchedVoice = isSpeechSynthesisSupported()
+    ? findVoiceForLanguage(effectiveLangCode, text, availableVoices)
+    : null;
+
+  // Attempt backend neural TTS when explicitly enabled OR when browser lacks a voice for non-English/Indic text
+  const shouldUseBackendTTS =
+    process.env.NEXT_PUBLIC_ENABLE_BACKEND_TTS === 'true' ||
+    (!matchedVoice && (effectiveLangCode !== 'en-IN' || script !== 'latin'));
+
+  if (shouldUseBackendTTS) {
     const success = await playBackendTTS(text, { ...options, lang: effectiveLangCode }, playbackId);
     if (playbackId !== currentPlaybackId) return;
     if (success) return;
   }
 
-  // Instant browser Web Speech API playback with sentence chunking
+  // Fallback to browser Web Speech API playback with sentence chunking
   if (!isSpeechSynthesisSupported()) {
     console.warn('SpeechSynthesis is not supported in this browser.');
     options.onError?.('Speech playback is not supported in this browser.');
     return;
   }
 
-  const availableVoices = await waitForVoices();
-  if (playbackId !== currentPlaybackId) return;
-
-  const matchedVoice = findVoiceForLanguage(effectiveLangCode, text, availableVoices);
   const selectedVoice = matchedVoice || getDefaultBrowserVoice(availableVoices);
 
   if (!matchedVoice) {
