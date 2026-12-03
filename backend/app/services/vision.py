@@ -458,7 +458,7 @@ class VisionService:
                     ],
                     response_format=StageBExplanation,
                     temperature=0.2,
-                    max_tokens=4000,
+                    max_tokens=8000,
                 )
                 return res.choices[0].message.parsed, getattr(res, "usage", None)
 
@@ -473,33 +473,42 @@ class VisionService:
                 )
 
             # 1. TARGET SCRIPT CHECK: Ensure Indian regional explanation actually used target script (not English)
-            if not cls._has_expected_script(explanation, language):
+            bounds = cls._get_script_bounds(language)
+            if bounds and not cls._has_expected_script(explanation, language):
                 logger.warning(
                     f"Page {page_number} Stage B script check triggered for '{language}'. Retrying with strict script prompt."
                 )
                 retried_exp, retry_usage = _call_stage_b(
                     additional_instruction=(
-                        f"CRITICAL SCRIPT REQUIREMENT: Your previous response was written in English instead of {target_lang_desc}. "
-                        f"You MUST translate and explain ALL content in {target_lang_desc} using its native script. "
+                        f"CRITICAL SCRIPT REQUIREMENT: Your previous response left English text instead of {target_lang_desc}. "
+                        f"You MUST translate and explain EVERY SINGLE block (title, one_line_summary, from_notes_text, extra_help_text) "
+                        f"in {target_lang_desc} using its native script. "
                         "Do NOT leave sentences in English. Only keep brief technical terms in brackets when needed."
                     )
                 )
-                if cls._has_expected_script(retried_exp, language) or not explanation.blocks:
-                    explanation = retried_exp
-                    usage = retry_usage
+                if retried_exp and retried_exp.blocks:
+                    prev_count = cls._count_translated_blocks(explanation, bounds)
+                    new_count = cls._count_translated_blocks(retried_exp, bounds)
+                    if new_count > prev_count or not explanation.blocks:
+                        explanation = retried_exp
+                        usage = retry_usage
 
             # 2. COPY CHECK: Ensure model didn't just copy raw text verbatim
             if cls._is_mostly_copied(explanation, stage_a):
                 logger.warning(f"Page {page_number} Stage B copy check triggered. Retrying with anti-copy prompt.")
-                explanation, usage = _call_stage_b(
+                anti_copy_exp, anti_copy_usage = _call_stage_b(
                     additional_instruction=(
                         f"CRITICAL: Your previous response copied sentences verbatim from the notes. "
                         f"You must TEACH and EXPLAIN the ideas in {target_lang_desc} in your own clear words, not copy original text. "
                         "Original text may only appear in the optional 'original_text' field."
                     )
                 )
+                if anti_copy_exp and anti_copy_exp.blocks:
+                    if not bounds or cls._count_translated_blocks(anti_copy_exp, bounds) >= cls._count_translated_blocks(explanation, bounds):
+                        explanation = anti_copy_exp
+                        usage = anti_copy_usage
 
-            # 2. COVERAGE CHECK (At Detailed level): Ensure 100% item coverage
+            # 3. COVERAGE CHECK (At Detailed level): Ensure 100% item coverage
             if detail_level.lower() == "detailed" and stage_a.items:
                 all_stage_a_ids = {item.id for item in stage_a.items}
                 covered_ids = set(explanation.all_covered_item_ids)
@@ -519,6 +528,19 @@ class VisionService:
                     if gap_explanation and gap_explanation.blocks:
                         explanation.blocks.extend(gap_explanation.blocks)
                         explanation.all_covered_item_ids.extend(gap_explanation.all_covered_item_ids)
+
+            # 4. PER-BLOCK TRANSLATION ENFORCEMENT: Repair any individual blocks still left in English
+            if bounds and explanation.blocks and not cls._has_expected_script(explanation, language):
+                logger.warning(
+                    f"Page {page_number} still has untranslated block(s) for '{language}'. Running per-block translation repair."
+                )
+                explanation = cls._repair_untranslated_blocks(
+                    client=client,
+                    model_name=model_name,
+                    explanation=explanation,
+                    language=language,
+                    page_number=page_number,
+                )
 
             return explanation, True, None
 
@@ -547,15 +569,12 @@ class VisionService:
             return fallback, False, reason
 
     @classmethod
-    def _has_expected_script(cls, explanation: StageBExplanation, language: str) -> bool:
-        """
-        Verifies that explanations requested in an Indian regional language actually contain
-        text in that language's native Unicode script rather than untranslated English.
-        """
+    def _get_script_bounds(cls, language: str) -> tuple[int, int] | None:
+        """Returns Unicode block (low, high) for supported Indian regional scripts, or None for English."""
         canonical = (language or "en-IN").strip().replace("_", "-").lower()
         prefix = canonical.split("-")[0]
         if prefix == "en":
-            return True
+            return None
 
         script_ranges = {
             "hi": (0x0900, 0x097F),  # Devanagari
@@ -565,24 +584,173 @@ class VisionService:
             "te": (0x0C00, 0x0C7F),  # Telugu
             "ml": (0x0D00, 0x0D7F),  # Malayalam
         }
-        bounds = script_ranges.get(prefix)
-        if not bounds:
+        return script_ranges.get(prefix)
+
+    @classmethod
+    def _text_has_expected_script(
+        cls,
+        text: str | None,
+        bounds: tuple[int, int],
+        min_ratio: float = 0.25,
+    ) -> bool:
+        """Checks whether a single text field is genuinely written in the expected regional script."""
+        cleaned = (text or "").strip()
+        if not cleaned:
             return True
 
         low, high = bounds
-        sample = " ".join(
-            f"{b.title or ''} {b.from_notes_text or ''}" for b in explanation.blocks
-        )
-        if not sample.strip():
-            return False
+        target_chars = sum(1 for ch in cleaned if low <= ord(ch) <= high)
+        latin_chars = sum(1 for ch in cleaned if ("a" <= ch <= "z") or ("A" <= ch <= "Z"))
+        total_script_chars = target_chars + latin_chars
+        if total_script_chars == 0:
+            return True
+        if latin_chars < 6 and target_chars == 0:
+            # Allow very short pure acronyms/formulas like ATP, H2O, CO2
+            return True
+        return target_chars >= 3 and (target_chars / total_script_chars) >= min_ratio
 
-        target_chars = sum(1 for ch in sample if low <= ord(ch) <= high)
-        alpha_chars = sum(1 for ch in sample if ch.isalpha())
-        if target_chars >= 12:
+    @classmethod
+    def _block_has_expected_script(cls, block: StageBBlock, bounds: tuple[int, int]) -> bool:
+        """Verifies all reader-facing text fields of one block use the target regional script."""
+        if not cls._text_has_expected_script(block.from_notes_text, bounds, min_ratio=0.25):
+            return False
+        if not cls._text_has_expected_script(block.title, bounds, min_ratio=0.20):
+            return False
+        if not cls._text_has_expected_script(block.one_line_summary, bounds, min_ratio=0.20):
+            return False
+        if block.extra_help_text and not cls._text_has_expected_script(block.extra_help_text, bounds, min_ratio=0.25):
+            return False
+        return True
+
+    @classmethod
+    def _count_translated_blocks(
+        cls,
+        explanation: StageBExplanation | None,
+        bounds: tuple[int, int] | None,
+    ) -> int:
+        """Counts how many blocks satisfy the target script requirement."""
+        if not explanation or not explanation.blocks:
+            return 0
+        if not bounds:
+            return len(explanation.blocks)
+        return sum(1 for b in explanation.blocks if cls._block_has_expected_script(b, bounds))
+
+    @classmethod
+    def _has_expected_script(cls, explanation: StageBExplanation, language: str) -> bool:
+        """
+        Verifies that EVERY block in an Indian regional language explanation actually uses
+        that language's native Unicode script rather than leaving blocks or paragraphs in English.
+        """
+        bounds = cls._get_script_bounds(language)
+        if not bounds:
             return True
-        if alpha_chars > 0 and (target_chars / alpha_chars) >= 0.20:
-            return True
-        return False
+        if not explanation or not explanation.blocks:
+            return False
+        return all(cls._block_has_expected_script(block, bounds) for block in explanation.blocks)
+
+    @classmethod
+    def _repair_untranslated_blocks(
+        cls,
+        client: Any,
+        model_name: str,
+        explanation: StageBExplanation,
+        language: str,
+        page_number: int,
+    ) -> StageBExplanation:
+        """
+        Translates only the individual blocks (in small batches) that were still left in English,
+        preserving order_index, block_type, original_text, and covered_item_ids.
+        """
+        bounds = cls._get_script_bounds(language)
+        if not bounds:
+            return explanation
+
+        target_lang_desc = get_language_prompt_name(language)
+        configured_model = getattr(settings, "MODEL_NAME", None)
+        repair_model = (
+            configured_model
+            if isinstance(configured_model, str) and configured_model.strip()
+            else model_name
+        )
+
+        untranslated_indices = [
+            idx
+            for idx, block in enumerate(explanation.blocks)
+            if not cls._block_has_expected_script(block, bounds)
+        ]
+        if not untranslated_indices:
+            return explanation
+
+        batch_size = 3
+        for start in range(0, len(untranslated_indices), batch_size):
+            batch_idxs = untranslated_indices[start : start + batch_size]
+            batch_blocks = [explanation.blocks[i] for i in batch_idxs]
+            payload = json.dumps(
+                [
+                    {
+                        "order_index": b.order_index,
+                        "block_type": b.block_type,
+                        "title": b.title,
+                        "one_line_summary": b.one_line_summary,
+                        "from_notes_text": b.from_notes_text,
+                        "extra_help_text": b.extra_help_text,
+                        "covered_item_ids": b.covered_item_ids,
+                    }
+                    for b in batch_blocks
+                ],
+                ensure_ascii=False,
+                indent=2,
+            )
+            try:
+                res = client.beta.chat.completions.parse(
+                    model=repair_model,
+                    messages=[
+                        {
+                            "role": "system",
+                            "content": (
+                                f"You are a precise bilingual accessibility translator for visually impaired students.\n"
+                                f"Translate EVERY field (page_topic, one_line_summary, and every block's title, one_line_summary, "
+                                f"from_notes_text, and extra_help_text) completely into natural, clear {target_lang_desc} (code: '{language}') "
+                                "using ONLY its native Unicode script.\n"
+                                "Do NOT keep full English sentences in title, one_line_summary, from_notes_text, or extra_help_text. "
+                                "You may keep a short technical term in English inside parentheses if helpful for exams, "
+                                "but the entire explanation sentence must be in the target language."
+                            ),
+                        },
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Translate these {len(batch_blocks)} explanation block(s) for Page {page_number} strictly into {target_lang_desc} "
+                                "and keep exact order_index and block_type values:\n\n"
+                                f"{payload}"
+                            ),
+                        },
+                    ],
+                    response_format=StageBExplanation,
+                    temperature=0.1,
+                    max_tokens=4000,
+                )
+                repaired = res.choices[0].message.parsed
+                if repaired and repaired.blocks:
+                    by_order = {rb.order_index: rb for rb in repaired.blocks}
+                    for pos, orig_idx in enumerate(batch_idxs):
+                        orig = explanation.blocks[orig_idx]
+                        candidate = by_order.get(orig.order_index)
+                        if not candidate and pos < len(repaired.blocks):
+                            candidate = repaired.blocks[pos]
+                        if candidate:
+                            orig.title = candidate.title
+                            orig.one_line_summary = candidate.one_line_summary
+                            orig.from_notes_text = candidate.from_notes_text
+                            orig.extra_help_text = candidate.extra_help_text
+                    if repaired.page_topic and cls._text_has_expected_script(repaired.page_topic, bounds, min_ratio=0.20):
+                        explanation.page_topic = repaired.page_topic
+                    if repaired.one_line_summary and cls._text_has_expected_script(repaired.one_line_summary, bounds, min_ratio=0.20):
+                        explanation.one_line_summary = repaired.one_line_summary
+            except Exception as exc:
+                logger.warning(f"Page {page_number} block translation repair batch failed: {exc}")
+
+        return explanation
 
     @classmethod
     def _is_mostly_copied(cls, explanation: StageBExplanation, stage_a: StageAPageExtraction) -> bool:
@@ -635,7 +803,10 @@ class VisionService:
                     {
                         "role": "system",
                         "content": (
-                            "You are Netrasaathi's coverage recovery engine. "
+                            f"You are Netrasaathi's coverage recovery engine. "
+                            f"Write ALL fields (page_topic, title, one_line_summary, from_notes_text, extra_help_text) "
+                            f"strictly in {target_lang_desc} (language code '{language}') using its native script. "
+                            "Do NOT leave sentences in English. "
                             "Explain the missing items completely so visually impaired students do not miss any notes."
                         ),
                     },

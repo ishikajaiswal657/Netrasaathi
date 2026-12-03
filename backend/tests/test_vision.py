@@ -531,6 +531,94 @@ class TestVisionService(unittest.TestCase):
                 self.assertTrue(VisionService._has_expected_script(res, "ml-IN"))
                 self.assertIn("സസ്യങ്ങൾ", res.blocks[0].from_notes_text)
 
+    def test_stage_b_repairs_partially_translated_blocks_and_gap_fill(self):
+        """If block 1 is Malayalam but block 2 (or gap-fill) stays in English, _has_expected_script rejects it and repairs block 2."""
+        stage_a = StageAPageExtraction(
+            page_topic="Photosynthesis",
+            items=[
+                StageAItem(id="item-1", item_type="paragraph", content="Plants convert light energy into food."),
+                StageAItem(id="item-2", item_type="diagram_node", content="Diagram showing sunlight, CO2, water, and oxygen."),
+            ],
+        )
+
+        partial_ml = StageBExplanation(
+            page_topic="പ്രകാശസംശ്ലേഷണം",
+            one_line_summary="സസ്യങ്ങൾ സൂര്യപ്രകാശം ഉപയോഗിച്ച് ആഹാരം നിർമ്മിക്കുന്നു.",
+            blocks=[
+                StageBBlock(
+                    order_index=1,
+                    block_type="text",
+                    title="പ്രകാശസംശ്ലേഷണം (Photosynthesis)",
+                    one_line_summary="സസ്യങ്ങൾ ഭക്ഷണം ഉണ്ടാക്കുന്നു.",
+                    from_notes_text="സസ്യങ്ങൾ സൂര്യപ്രകാശവും ഹരിതകവും ഉപയോഗിച്ച് ഭക്ഷണം നിർമ്മിക്കുന്ന പ്രക്രിയയാണിത്.",
+                    extra_help_text=None,
+                    covered_item_ids=["item-1"],
+                ),
+                StageBBlock(
+                    order_index=2,
+                    block_type="diagram",
+                    title="Photosynthesis Diagram Overview",
+                    one_line_summary="The diagram illustrates the key components and processes involved in photosynthesis.",
+                    from_notes_text="The diagram shows various elements related to photosynthesis, including light, water, carbon dioxide, and oxygen.",
+                    extra_help_text="Think of photosynthesis as a recipe where plants use sunlight and water to cook food.",
+                    covered_item_ids=["item-2"],
+                ),
+            ],
+            all_covered_item_ids=["item-1", "item-2"],
+        )
+
+        self.assertFalse(VisionService._has_expected_script(partial_ml, "ml-IN"))
+
+        repaired_block_2 = StageBExplanation(
+            page_topic="പ്രകാശസംശ്ലേഷണം",
+            one_line_summary="സസ്യങ്ങൾ സൂര്യപ്രകാശം ഉപയോഗിച്ച് ആഹാരം നിർമ്മിക്കുന്നു.",
+            blocks=[
+                StageBBlock(
+                    order_index=2,
+                    block_type="diagram",
+                    title="പ്രകാശസംശ്ലേഷണ ചിത്രത്തിന്റെ അവലോകനം (Photosynthesis Diagram)",
+                    one_line_summary="പ്രകാശസംശ്ലേഷണത്തിലെ പ്രധാന ഘടകങ്ങളെ ചിത്രം കാണിക്കുന്നു.",
+                    from_notes_text="സൂര്യപ്രകാശം, ജലം, കാർബൺ ഡയോക്സൈഡ്, ഓക്സിജൻ എന്നിവ ചിത്രത്തിൽ കാണിച്ചിരിക്കുന്നു.",
+                    extra_help_text="സസ്യങ്ങൾ സൂര്യപ്രകാശവും ജലവും ഉപയോഗിച്ച് ഭക്ഷണം പാകം ചെയ്യുന്നതുപോലെയാണിത്.",
+                    covered_item_ids=["item-2"],
+                )
+            ],
+            all_covered_item_ids=["item-2"],
+        )
+
+        with patch("backend.app.services.vision.settings") as mock_settings:
+            mock_settings.OPENAI_API_KEY = "sk-valid-key"
+            mock_settings.TEXT_MODEL = "gpt-4o-mini"
+            mock_settings.MODEL_NAME = "gpt-4o-mini"
+            with patch("openai.OpenAI") as mock_openai_cls:
+                mock_client = MagicMock()
+                mock_openai_cls.return_value = mock_client
+
+                c1 = MagicMock()
+                c1.choices = [MagicMock(message=MagicMock(parsed=partial_ml))]
+                c1.usage = MagicMock(prompt_tokens=80, completion_tokens=60, total_tokens=140)
+
+                # Retry also partially translated (still 1 translated block, no gain)
+                c2 = MagicMock()
+                c2.choices = [MagicMock(message=MagicMock(parsed=partial_ml))]
+                c2.usage = MagicMock(prompt_tokens=80, completion_tokens=60, total_tokens=140)
+
+                # Per-block repair converts block 2 into Malayalam
+                c3 = MagicMock()
+                c3.choices = [MagicMock(message=MagicMock(parsed=repaired_block_2))]
+                c3.usage = MagicMock(prompt_tokens=50, completion_tokens=50, total_tokens=100)
+
+                mock_client.beta.chat.completions.parse.side_effect = [c1, c2, c3]
+
+                res, ok, _ = VisionService.generate_stage_b_explanation(
+                    stage_a=stage_a, language="ml-IN", detail_level="detailed", page_number=1
+                )
+                self.assertTrue(ok)
+                self.assertTrue(VisionService._has_expected_script(res, "ml-IN"))
+                self.assertIn("പ്രകാശസംശ്ലേഷണ", res.blocks[1].title)
+                self.assertIn("സൂര്യപ്രകാശം", res.blocks[1].from_notes_text)
+                self.assertIn("സസ്യങ്ങൾ", res.blocks[1].extra_help_text)
+
 
 if __name__ == "__main__":
     unittest.main()
