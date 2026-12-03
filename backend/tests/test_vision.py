@@ -440,6 +440,32 @@ class TestVisionService(unittest.TestCase):
             resolved = resolve_ocr_languages(preferred_language="hi-IN")
             self.assertTrue(resolved.startswith("hin+eng"))
 
+    def test_malayalam_tts_uses_gpt4o_mini_tts_with_instructions(self):
+        """Malayalam and Indian regional TTS uses gpt-4o-mini-tts with native pronunciation instructions."""
+        from fastapi.testclient import TestClient
+        from backend.app.main import app
+
+        client = TestClient(app)
+        with patch("backend.app.routers.audio.settings") as mock_settings:
+            mock_settings.OPENAI_API_KEY = "sk-valid-key"
+            mock_settings.OPENAI_TTS_MODEL = "tts-1"
+            mock_settings.OPENAI_TTS_VOICE = "nova"
+            with patch("openai.OpenAI") as mock_openai_cls:
+                mock_client = MagicMock()
+                mock_openai_cls.return_value = mock_client
+                mock_resp = MagicMock()
+                mock_resp.content = b"FAKE_MP3_BYTES_MALAYALAM"
+                mock_client.audio.speech.create.return_value = mock_resp
+
+                res = client.post(
+                    "/api/v1/audio/tts",
+                    json={"text": "ഫോട്ടോസിന്തസിസ് പ്രക്രിയ", "lang": "ml-IN", "speed": 1.0},
+                )
+                self.assertEqual(res.status_code, 200)
+                call_kwargs = mock_client.audio.speech.create.call_args.kwargs
+                self.assertEqual(call_kwargs["model"], "gpt-4o-mini-tts")
+                self.assertIn("Malayalam", call_kwargs["instructions"])
+
 
 if __name__ == "__main__":
     unittest.main()
