@@ -419,6 +419,8 @@ class VisionService:
             level_text = level_instructions.get(detail_level.lower(), level_instructions["detailed"])
 
             target_lang_desc = get_language_prompt_name(language)
+            lang_example = cls._get_script_example(language)
+            example_block = f"\nTARGET SCRIPT EXAMPLE:\n{lang_example}\n" if lang_example else ""
             system_prompt = (
                 "You are Netrasaathi, an educational accessibility teacher for visually impaired students.\n"
                 f"Your goal is to explain Page {page_number} study material clearly in target language: {target_lang_desc} (code: '{language}').\n\n"
@@ -437,6 +439,7 @@ class VisionService:
                 "In all_covered_item_ids, list all covered item IDs.\n"
                 "7. Reading Order: Output blocks in natural reading order (1-based order_index), one block per section or visual element. "
                 "Include the page number in titles where appropriate."
+                f"{example_block}"
             )
 
             stage_a_payload = json.dumps(stage_a.model_dump(), indent=2)
@@ -649,6 +652,21 @@ class VisionService:
         return all(cls._block_has_expected_script(block, bounds) for block in explanation.blocks)
 
     @classmethod
+    def _get_script_example(cls, language: str) -> str:
+        """Returns a short target-script formatting example to anchor structured outputs."""
+        canonical = (language or "en-IN").strip().replace("_", "-").lower()
+        prefix = canonical.split("-")[0]
+        examples = {
+            "hi": '{"title": "प्रकाश संश्लेषण (Photosynthesis)", "one_line_summary": "पौधे सूर्य के प्रकाश से भोजन बनाते हैं।", "from_notes_text": "पौधे सूर्य के प्रकाश, पानी और कार्बन डाइऑक्साइड का उपयोग करके भोजन बनाते हैं।"}',
+            "mr": '{"title": "प्रकाशसंश्लेषण (Photosynthesis)", "one_line_summary": "वनस्पती सूर्यप्रकाशापासून अन्न तयार करतात.", "from_notes_text": "वनस्पती सूर्यप्रकाश, पाणी आणि कार्बन डायऑक्साइड वापरून अन्न तयार करतात."}',
+            "bn": '{"title": "সালোকসংশ্লেষ (Photosynthesis)", "one_line_summary": "উদ্ভিদ সূর্যালোক ব্যবহার করে খাদ্য তৈরি করে।", "from_notes_text": "উদ্ভিদ সূর্যালোক, জল এবং কার্বন ডাই অক্সাইড ব্যবহার করে খাদ্য প্রস্তুত করে।"}',
+            "ta": '{"title": "ஒளிச்சேர்க்கை (Photosynthesis)", "one_line_summary": "தாவரங்கள் சூரிய ஒளியைப் பயன்படுத்தி உணவு தயாரிக்கின்றன.", "from_notes_text": "தாவரங்கள் சூரிய ஒளி, நீர் மற்றும் கார்பன் டை ஆக்சைடைப் பயன்படுத்தி உணவை உருவாக்குகின்றன."}',
+            "te": '{"title": "కిరణజన్య సంయోగక్రియ (Photosynthesis)", "one_line_summary": "మొక్కలు సూర్యకాంతిని ఉపయోగించి ఆహారాన్ని తయారు చేస్తాయి.", "from_notes_text": "మొక్కలు సూర్యకాంతి, నీరు మరియు కార్బన్ డయాక్సైడ్ ఉపయోగించి ఆహారాన్ని తయారు చేస్తాయి."}',
+            "ml": '{"title": "പ്രകാശസംശ്ലേഷണം (Photosynthesis)", "one_line_summary": "സസ്യങ്ങൾ സൂര്യപ്രകാശം ഉപയോഗിച്ച് ആഹാരം നിർമ്മിക്കുന്നു.", "from_notes_text": "സസ്യങ്ങൾ സൂര്യപ്രകാശം, ജലം, കാർബൺ ഡയോക്സൈഡ് എന്നിവ ഉപയോഗിച്ച് ആഹാരം നിർമ്മിക്കുന്നു."}',
+        }
+        return examples.get(prefix, "")
+
+    @classmethod
     def _repair_untranslated_blocks(
         cls,
         client: Any,
@@ -659,19 +677,15 @@ class VisionService:
     ) -> StageBExplanation:
         """
         Translates only the individual blocks (in small batches) that were still left in English,
-        preserving order_index, block_type, original_text, and covered_item_ids.
+        with a single-block JSON object fallback if structured output fails or leaves English text.
         """
         bounds = cls._get_script_bounds(language)
         if not bounds:
             return explanation
 
         target_lang_desc = get_language_prompt_name(language)
-        configured_model = getattr(settings, "MODEL_NAME", None)
-        repair_model = (
-            configured_model
-            if isinstance(configured_model, str) and configured_model.strip()
-            else model_name
-        )
+        lang_example = cls._get_script_example(language)
+        repair_model = model_name or "gpt-4o-mini"
 
         untranslated_indices = [
             idx
@@ -711,10 +725,11 @@ class VisionService:
                                 f"You are a precise bilingual accessibility translator for visually impaired students.\n"
                                 f"Translate EVERY field (page_topic, one_line_summary, and every block's title, one_line_summary, "
                                 f"from_notes_text, and extra_help_text) completely into natural, clear {target_lang_desc} (code: '{language}') "
-                                "using ONLY its native Unicode script.\n"
+                                "using its native Unicode script.\n"
                                 "Do NOT keep full English sentences in title, one_line_summary, from_notes_text, or extra_help_text. "
                                 "You may keep a short technical term in English inside parentheses if helpful for exams, "
-                                "but the entire explanation sentence must be in the target language."
+                                "but every sentence MUST be in the target language.\n"
+                                + (f"Output script style example: {lang_example}" if lang_example else "")
                             ),
                         },
                         {
@@ -749,6 +764,49 @@ class VisionService:
                         explanation.one_line_summary = repaired.one_line_summary
             except Exception as exc:
                 logger.warning(f"Page {page_number} block translation repair batch failed: {exc}")
+
+            # Single-block JSON fallback for any block in this batch still missing native script
+            for orig_idx in batch_idxs:
+                orig = explanation.blocks[orig_idx]
+                if cls._block_has_expected_script(orig, bounds):
+                    continue
+                try:
+                    single_payload = json.dumps(
+                        {
+                            "title": orig.title,
+                            "one_line_summary": orig.one_line_summary,
+                            "from_notes_text": orig.from_notes_text,
+                            "extra_help_text": orig.extra_help_text,
+                        },
+                        ensure_ascii=False,
+                    )
+                    fallback_res = client.chat.completions.create(
+                        model=repair_model,
+                        messages=[
+                            {
+                                "role": "system",
+                                "content": (
+                                    f"Translate the JSON values into {target_lang_desc} using its native Unicode script ONLY. "
+                                    "Return a valid JSON object with the exact same keys: "
+                                    "title, one_line_summary, from_notes_text, extra_help_text (null if input was null). "
+                                    "NO English sentences allowed in the translated output.\n"
+                                    + (f"Example: {lang_example}" if lang_example else "")
+                                ),
+                            },
+                            {"role": "user", "content": single_payload},
+                        ],
+                        response_format={"type": "json_object"},
+                        temperature=0.1,
+                        max_tokens=2000,
+                    )
+                    raw_json = fallback_res.choices[0].message.content or "{}"
+                    translated_data = json.loads(raw_json)
+                    for field in ("title", "one_line_summary", "from_notes_text", "extra_help_text"):
+                        val = translated_data.get(field)
+                        if isinstance(val, str) and val.strip():
+                            setattr(orig, field, val.strip())
+                except Exception as single_exc:
+                    logger.warning(f"Page {page_number} single-block JSON translation failed: {single_exc}")
 
         return explanation
 
@@ -910,14 +968,18 @@ class VisionService:
                     detail_level=detail_level,
                     page_number=page.page_number,
                 )
-                if b_success and explanation.blocks:
+                if b_success and explanation.blocks and cls._has_expected_script(explanation, language):
                     cached_exp.blocks_json = json.dumps([b.model_dump() for b in explanation.blocks])
                     cached_exp.one_line_summary = explanation.one_line_summary
                     cached_exp.page_topic = explanation.page_topic
                     db.commit()
                 else:
-                    page.status = "failed"
-                    page.error_message = b_reason or page.error_message
+                    if b_success and explanation.blocks:
+                        logger.warning(f"Page {page.page_number}: skipping DB cache update because '{language}' script check failed.")
+                        db.delete(cached_exp)
+                    else:
+                        page.status = "failed"
+                        page.error_message = b_reason or page.error_message
                     db.commit()
         else:
             explanation, b_success, b_reason = cls.generate_stage_b_explanation(
@@ -926,7 +988,7 @@ class VisionService:
                 detail_level=detail_level,
                 page_number=page.page_number,
             )
-            if b_success and explanation.blocks:
+            if b_success and explanation.blocks and cls._has_expected_script(explanation, language):
                 new_exp = PageExplanation(
                     page_id=page.id,
                     language=language,

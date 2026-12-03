@@ -619,6 +619,73 @@ class TestVisionService(unittest.TestCase):
                 self.assertIn("സൂര്യപ്രകാശം", res.blocks[1].from_notes_text)
                 self.assertIn("സസ്യങ്ങൾ", res.blocks[1].extra_help_text)
 
+    def test_stage_b_single_block_json_fallback_when_parse_fails(self):
+        """If structured repair batch fails, single-block JSON object fallback must translate remaining English blocks."""
+        stage_a = StageAPageExtraction(
+            page_topic="Photosynthesis",
+            items=[StageAItem(id="item-1", item_type="paragraph", content="Plants convert light energy into food.")],
+        )
+        english_only = StageBExplanation(
+            page_topic="Photosynthesis",
+            one_line_summary="Plants make food.",
+            blocks=[
+                StageBBlock(
+                    order_index=1,
+                    block_type="text",
+                    title="Elements of Photosynthesis",
+                    one_line_summary="Each element in the diagram plays a crucial role.",
+                    from_notes_text="The diagram shows various elements related to photosynthesis.",
+                    extra_help_text="Think of photosynthesis like a recipe.",
+                    covered_item_ids=["item-1"],
+                )
+            ],
+            all_covered_item_ids=["item-1"],
+        )
+
+        with patch("backend.app.services.vision.settings") as mock_settings:
+            mock_settings.OPENAI_API_KEY = "sk-valid-key"
+            mock_settings.TEXT_MODEL = "gpt-4o-mini"
+            with patch("openai.OpenAI") as mock_openai_cls:
+                mock_client = MagicMock()
+                mock_openai_cls.return_value = mock_client
+
+                c1 = MagicMock()
+                c1.choices = [MagicMock(message=MagicMock(parsed=english_only))]
+                c1.usage = MagicMock(prompt_tokens=50, completion_tokens=30, total_tokens=80)
+
+                # Initial parse + script retry return English, then batch structured parse fails
+                mock_client.beta.chat.completions.parse.side_effect = [
+                    c1,
+                    c1,
+                    RuntimeError("Structured repair error"),
+                ]
+
+                json_fallback = MagicMock()
+                json_fallback.choices = [
+                    MagicMock(
+                        message=MagicMock(
+                            content=json.dumps(
+                                {
+                                    "title": "പ്രകാശസംശ്ലേഷണ ഘടകങ്ങൾ (Elements of Photosynthesis)",
+                                    "one_line_summary": "ചിത്രത്തിലെ ഓരോ ഘടകവും പ്രധാനമാണ്.",
+                                    "from_notes_text": "പ്രകാശസംശ്ലേഷണവുമായി ബന്ധപ്പെട്ട ഘടകങ്ങൾ ചിത്രത്തിൽ കാണിക്കുന്നു.",
+                                    "extra_help_text": "സസ്യങ്ങൾ ഭക്ഷണം പാകം ചെയ്യുന്നതുപോലെയാണ് ഇത്.",
+                                },
+                                ensure_ascii=False,
+                            )
+                        )
+                    )
+                ]
+                mock_client.chat.completions.create.return_value = json_fallback
+
+                res, ok, _ = VisionService.generate_stage_b_explanation(
+                    stage_a=stage_a, language="ml-IN", detail_level="detailed", page_number=1
+                )
+                self.assertTrue(ok)
+                self.assertTrue(VisionService._has_expected_script(res, "ml-IN"))
+                self.assertIn("പ്രകാശസംശ്ലേഷണ", res.blocks[0].title)
+                self.assertIn("ചിത്രത്തിൽ", res.blocks[0].from_notes_text)
+
 
 if __name__ == "__main__":
     unittest.main()

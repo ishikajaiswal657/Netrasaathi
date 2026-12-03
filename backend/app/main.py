@@ -161,4 +161,8 @@ def root():
 @app.get("/health", tags=["Health"])
 def health_check():
     """Service health probe for load balancers and deployment verification."""
-    return {"status": "ok", "service": "Netrasaathi API"}
+    return {
+        "status": "ok",
+        "service": "Netrasaathi API",
+        "commit": os.environ.get("RENDER_GIT_COMMIT", "local"),
+    }
