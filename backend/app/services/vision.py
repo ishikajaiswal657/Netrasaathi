@@ -472,13 +472,29 @@ class VisionService:
                     f"{usage.completion_tokens} completion ({usage.total_tokens} total). Cost: ${cost:.6f}"
                 )
 
-            # 1. COPY CHECK: Ensure model didn't just copy raw text verbatim
+            # 1. TARGET SCRIPT CHECK: Ensure Indian regional explanation actually used target script (not English)
+            if not cls._has_expected_script(explanation, language):
+                logger.warning(
+                    f"Page {page_number} Stage B script check triggered for '{language}'. Retrying with strict script prompt."
+                )
+                retried_exp, retry_usage = _call_stage_b(
+                    additional_instruction=(
+                        f"CRITICAL SCRIPT REQUIREMENT: Your previous response was written in English instead of {target_lang_desc}. "
+                        f"You MUST translate and explain ALL content in {target_lang_desc} using its native script. "
+                        "Do NOT leave sentences in English. Only keep brief technical terms in brackets when needed."
+                    )
+                )
+                if cls._has_expected_script(retried_exp, language) or not explanation.blocks:
+                    explanation = retried_exp
+                    usage = retry_usage
+
+            # 2. COPY CHECK: Ensure model didn't just copy raw text verbatim
             if cls._is_mostly_copied(explanation, stage_a):
                 logger.warning(f"Page {page_number} Stage B copy check triggered. Retrying with anti-copy prompt.")
                 explanation, usage = _call_stage_b(
                     additional_instruction=(
-                        "CRITICAL: Your previous response copied sentences verbatim from the notes. "
-                        "You must TEACH and EXPLAIN the ideas in your own clear words, not copy original text. "
+                        f"CRITICAL: Your previous response copied sentences verbatim from the notes. "
+                        f"You must TEACH and EXPLAIN the ideas in {target_lang_desc} in your own clear words, not copy original text. "
                         "Original text may only appear in the optional 'original_text' field."
                     )
                 )
@@ -529,6 +545,44 @@ class VisionService:
                 all_covered_item_ids=[item.id for item in stage_a.items],
             )
             return fallback, False, reason
+
+    @classmethod
+    def _has_expected_script(cls, explanation: StageBExplanation, language: str) -> bool:
+        """
+        Verifies that explanations requested in an Indian regional language actually contain
+        text in that language's native Unicode script rather than untranslated English.
+        """
+        canonical = (language or "en-IN").strip().replace("_", "-").lower()
+        prefix = canonical.split("-")[0]
+        if prefix == "en":
+            return True
+
+        script_ranges = {
+            "hi": (0x0900, 0x097F),  # Devanagari
+            "mr": (0x0900, 0x097F),  # Devanagari
+            "bn": (0x0980, 0x09FF),  # Bengali
+            "ta": (0x0B80, 0x0BFF),  # Tamil
+            "te": (0x0C00, 0x0C7F),  # Telugu
+            "ml": (0x0D00, 0x0D7F),  # Malayalam
+        }
+        bounds = script_ranges.get(prefix)
+        if not bounds:
+            return True
+
+        low, high = bounds
+        sample = " ".join(
+            f"{b.title or ''} {b.from_notes_text or ''}" for b in explanation.blocks
+        )
+        if not sample.strip():
+            return False
+
+        target_chars = sum(1 for ch in sample if low <= ord(ch) <= high)
+        alpha_chars = sum(1 for ch in sample if ch.isalpha())
+        if target_chars >= 12:
+            return True
+        if alpha_chars > 0 and (target_chars / alpha_chars) >= 0.20:
+            return True
+        return False
 
     @classmethod
     def _is_mostly_copied(cls, explanation: StageBExplanation, stage_a: StageAPageExtraction) -> bool:
@@ -676,6 +730,8 @@ class VisionService:
                     blocks=[StageBBlock.model_validate(b) for b in blocks_data],
                     all_covered_item_ids=[],
                 )
+                if not cls._has_expected_script(explanation, language):
+                    raise ValueError(f"Cached explanation for '{language}' is not in target script")
             except Exception:
                 explanation, b_success, b_reason = cls.generate_stage_b_explanation(
                     stage_a=stage_a,

@@ -157,6 +157,13 @@ describe('Phase 6: Fast Voice & Sentence Chunking', () => {
     assert.equal(detectScript('नेत्रसाथी आवाज़ अध्ययन सहायक'), 'devanagari');
     assert.equal(detectScript('கணினி நெட்வொர்க்கிங்'), 'indic');
     assert.equal(detectScript('മലയാളം പഠന സഹായി'), 'indic');
+    // Mostly English paragraph with only a short Malayalam disclaimer prefix remains latin
+    assert.equal(
+      detectScript(
+        'PHOTOSYNTHESIS is the process where plants use sunlight and carbon dioxide to create food. അധിക സഹായം: Think of it like cooking food.'
+      ),
+      'latin'
+    );
   });
 });
 

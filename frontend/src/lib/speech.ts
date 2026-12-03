@@ -84,11 +84,34 @@ export function splitIntoSentences(text: string): string[] {
 }
 
 /**
- * Detects whether the text is predominantly Latin (English), Devanagari (Hindi/Marathi), or other Indic script.
+ * Detects the dominant script of the text: Latin (English), Devanagari (Hindi/Marathi), or other Indic (Bengali/Tamil/Telugu/Malayalam).
+ * Counts characters rather than matching a single stray character so mixed English paragraphs with a short Indic label remain 'latin'.
  */
 export function detectScript(text: string): 'latin' | 'devanagari' | 'indic' {
-  if (/[\u0900-\u097F]/.test(text)) return 'devanagari';
-  if (/[\u0980-\u0DFF]/.test(text)) return 'indic';
+  let devanagariCount = 0;
+  let indicCount = 0;
+  let latinCount = 0;
+
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0x0900 && code <= 0x097f) {
+      devanagariCount++;
+    } else if (code >= 0x0980 && code <= 0x0dff) {
+      indicCount++;
+    } else if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
+      latinCount++;
+    }
+  }
+
+  const total = devanagariCount + indicCount + latinCount;
+  if (total === 0) return 'latin';
+
+  if (indicCount >= devanagariCount && (indicCount >= 12 || indicCount / total >= 0.2)) {
+    return 'indic';
+  }
+  if (devanagariCount > indicCount && (devanagariCount >= 12 || devanagariCount / total >= 0.2)) {
+    return 'devanagari';
+  }
   return 'latin';
 }
 

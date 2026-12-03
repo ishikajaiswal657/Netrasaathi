@@ -53,12 +53,21 @@ class TTSRequest(BaseModel):
     voice: Optional[str] = None
 
 
+def _has_dominant_indic_script(text: str) -> bool:
+    """Returns True if text has substantial Indic/Devanagari characters rather than being mostly English."""
+    indic = sum(1 for ch in text if 0x0900 <= ord(ch) <= 0x0DFF)
+    latin = sum(1 for ch in text if ("a" <= ch.lower() <= "z"))
+    if indic == 0:
+        return False
+    return indic >= 10 or indic >= latin * 0.25
+
+
 @router.post("/tts", summary="Neural Text-to-Speech synthesis for regional languages")
 def generate_speech(req: TTSRequest):
     """
     Synthesizes speech using OpenAI's neural TTS engine.
-    Ensures that languages like Malayalam (which often lack native Windows voices)
-    produce fluent, natural spoken audio.
+    Uses gpt-4o-mini-tts with native pronunciation instructions for regional Indian
+    languages so Malayalam, Tamil, Telugu, Bengali, Marathi, and Hindi are spoken clearly.
     """
     clean_text = req.text.strip()
     if not clean_text:
@@ -67,8 +76,11 @@ def generate_speech(req: TTSRequest):
             detail="Text cannot be empty.",
         )
 
-    # Normalize target language and select model
+    # Normalize target language; if text is overwhelmingly English, use en-IN pronunciation
     canonical_lang = normalize_language_code(req.lang)
+    if canonical_lang != "en-IN" and not _has_dominant_indic_script(clean_text):
+        canonical_lang = "en-IN"
+
     configured_tts_model = getattr(settings, "OPENAI_TTS_MODEL", "tts-1")
     # Indian regional languages (especially Malayalam, Tamil, Telugu, Bengali) need gpt-4o-mini-tts
     # with explicit language instructions because legacy tts-1 mispronounces Dravidian scripts.
@@ -76,9 +88,14 @@ def generate_speech(req: TTSRequest):
         "gpt-4o-mini-tts" if canonical_lang != "en-IN" else configured_tts_model
     )
 
+    # Slightly calmer default pace for Malayalam so complex agglutinative words stay intelligible
+    requested_speed = req.speed or 1.0
+    if canonical_lang == "ml-IN" and abs(requested_speed - 1.0) < 0.05:
+        requested_speed = 0.92
+
     # Check cache
     tts_voice = req.voice or getattr(settings, "OPENAI_TTS_VOICE", "nova")
-    tts_speed = max(0.75, min(req.speed or 1.0, 1.5))
+    tts_speed = max(0.75, min(requested_speed, 1.5))
     cache_key = f"{clean_text}_{canonical_lang}_{tts_speed}_{tts_voice}_{preferred_tts_model}"
     if cache_key in _TTS_CACHE:
         return Response(content=_TTS_CACHE[cache_key], media_type="audio/mpeg")

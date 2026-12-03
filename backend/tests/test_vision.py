@@ -459,12 +459,77 @@ class TestVisionService(unittest.TestCase):
 
                 res = client.post(
                     "/api/v1/audio/tts",
-                    json={"text": "ഫോട്ടോസിന്തസിസ് പ്രക്രിയ", "lang": "ml-IN", "speed": 1.0},
+                    json={"text": "ഫോട്ടോസിന്തസിസ് പ്രക്രിയ സസ്യങ്ങൾ ഭക്ഷണം ഉണ്ടാക്കുന്ന രീതിയാണ്", "lang": "ml-IN", "speed": 1.0},
                 )
                 self.assertEqual(res.status_code, 200)
                 call_kwargs = mock_client.audio.speech.create.call_args.kwargs
                 self.assertEqual(call_kwargs["model"], "gpt-4o-mini-tts")
                 self.assertIn("Malayalam", call_kwargs["instructions"])
+
+    def test_stage_b_retries_and_heals_when_model_returns_english_for_malayalam(self):
+        """If Stage B returns English for ml-IN, script check must retry in Malayalam and heal wrong-script DB cache."""
+        stage_a = StageAPageExtraction(
+            page_topic="Photosynthesis",
+            items=[StageAItem(id="item-1", item_type="paragraph", content="Plants convert light energy into food.")],
+        )
+        self.page.stage_a_json = stage_a.model_dump_json()
+
+        wrong_english = StageBExplanation(
+            page_topic="Photosynthesis",
+            one_line_summary="Plants make food using sunlight.",
+            blocks=[
+                StageBBlock(
+                    order_index=1,
+                    block_type="text",
+                    title="Photosynthesis Process",
+                    one_line_summary="Plants make food.",
+                    from_notes_text="Plants use sunlight and chlorophyll to produce food.",
+                    extra_help_text=None,
+                    covered_item_ids=["item-1"],
+                )
+            ],
+            all_covered_item_ids=["item-1"],
+        )
+        proper_malayalam = StageBExplanation(
+            page_topic="പ്രകാശസംശ്ലേഷണം (Photosynthesis)",
+            one_line_summary="സസ്യങ്ങൾ സൂര്യപ്രകാശം ഉപയോഗിച്ച് ആഹാരം നിർമ്മിക്കുന്നു.",
+            blocks=[
+                StageBBlock(
+                    order_index=1,
+                    block_type="text",
+                    title="പ്രകാശസംശ്ലേഷണ പ്രക്രിയ (Photosynthesis)",
+                    one_line_summary="സസ്യങ്ങൾ ഭക്ഷണം ഉണ്ടാക്കുന്നു.",
+                    from_notes_text="സസ്യങ്ങൾ സൂര്യപ്രകാശവും ഹരിതകവും ഉപയോഗിച്ച് ഭക്ഷണം നിർമ്മിക്കുന്ന പ്രക്രിയയാണിത്.",
+                    extra_help_text=None,
+                    covered_item_ids=["item-1"],
+                )
+            ],
+            all_covered_item_ids=["item-1"],
+        )
+
+        with patch("backend.app.services.vision.settings") as mock_settings:
+            mock_settings.OPENAI_API_KEY = "sk-valid-key"
+            mock_settings.TEXT_MODEL = "gpt-4o-mini"
+            with patch("openai.OpenAI") as mock_openai_cls:
+                mock_client = MagicMock()
+                mock_openai_cls.return_value = mock_client
+
+                c1 = MagicMock()
+                c1.choices = [MagicMock(message=MagicMock(parsed=wrong_english))]
+                c1.usage = MagicMock(prompt_tokens=50, completion_tokens=30, total_tokens=80)
+
+                c2 = MagicMock()
+                c2.choices = [MagicMock(message=MagicMock(parsed=proper_malayalam))]
+                c2.usage = MagicMock(prompt_tokens=60, completion_tokens=40, total_tokens=100)
+
+                mock_client.beta.chat.completions.parse.side_effect = [c1, c2]
+
+                res, ok, _ = VisionService.generate_stage_b_explanation(
+                    stage_a=stage_a, language="ml-IN", detail_level="detailed", page_number=1
+                )
+                self.assertTrue(ok)
+                self.assertTrue(VisionService._has_expected_script(res, "ml-IN"))
+                self.assertIn("സസ്യങ്ങൾ", res.blocks[0].from_notes_text)
 
 
 if __name__ == "__main__":
