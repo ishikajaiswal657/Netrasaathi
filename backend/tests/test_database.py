@@ -73,10 +73,19 @@ class TestDatabaseAndPersistence(unittest.TestCase):
             db.close()
 
     def test_normalize_database_url_postgresql(self):
-        """Render-style postgres:// URLs must be normalized to postgresql:// for SQLAlchemy."""
+        """Render, Neon, and Supabase URLs normalize to postgresql:// with sslmode=require for cloud hosts."""
         render_url = "postgres://user:secret@dpg-xxxx.render.com/netrasaathi_db"
         normalized = normalize_database_url(render_url)
         self.assertEqual(normalized, "postgresql://user:secret@dpg-xxxx.render.com/netrasaathi_db")
+
+        neon_url = "postgres://user:secret@ep-calm-voice-1234.us-east-2.aws.neon.tech/neondb"
+        self.assertEqual(
+            normalize_database_url(neon_url),
+            "postgresql://user:secret@ep-calm-voice-1234.us-east-2.aws.neon.tech/neondb?sslmode=require",
+        )
+
+        supabase_url = "postgresql://postgres:secret@db.abcdefg.supabase.co:5432/postgres?sslmode=require"
+        self.assertEqual(normalize_database_url(supabase_url), supabase_url)
 
         # Standard sqlite URL remains unchanged
         sqlite_url = "sqlite:///./netrasaathi.db"

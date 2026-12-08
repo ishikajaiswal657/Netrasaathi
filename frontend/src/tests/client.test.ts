@@ -2,9 +2,16 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { formatBytes, getBlockTypeDetails, getStatusDetails } from '../lib/utils';
-import { parseVoiceCommand, SUPPORTED_LANGUAGES, splitIntoSentences, detectScript } from '../lib/speech';
+import { resolveApiBaseUrl } from '../lib/api';
+import {
+  SUPPORTED_LANGUAGES,
+  DEFAULT_LANGUAGE_CODE,
+  normalizeLanguageCode,
+} from '../lib/languages';
+import { parseVoiceCommand, splitIntoSentences, detectScript } from '../lib/speech';
 import { shouldShowDemoBanner } from '../components/ui/DemoBanner';
 import { getLocalizedBlock } from '../lib/multilingual';
+import { validatePasswordStrength } from '../lib/password';
 import { ExplanationBlock } from '../lib/types';
 import {
   MOCK_STUDENT_USER,
@@ -77,17 +84,54 @@ describe('Study Document & Privacy Structure', () => {
 });
 
 describe('Phase 5: Spoken Audio Reader & Multi-Language Accessibility', () => {
-  it('includes core Indian regional and international languages for universal accessibility', () => {
-    assert.ok(SUPPORTED_LANGUAGES.length >= 6);
+  it('supports strictly the 7 approved languages with no Spanish or en-US', () => {
+    assert.equal(SUPPORTED_LANGUAGES.length, 7);
     const codes = SUPPORTED_LANGUAGES.map((l) => l.code);
-    assert.ok(codes.includes('en-IN'), 'Must include Indian English');
-    assert.ok(codes.includes('hi-IN'), 'Must include Hindi');
-    assert.ok(codes.includes('bn-IN'), 'Must include Bengali');
-    assert.ok(codes.includes('ta-IN'), 'Must include Tamil');
-    assert.ok(codes.includes('te-IN'), 'Must include Telugu');
-    assert.ok(codes.includes('mr-IN'), 'Must include Marathi');
-    assert.ok(codes.includes('ml-IN'), 'Must include Malayalam');
-    assert.ok(codes.includes('es-ES'), 'Must include Spanish');
+    assert.deepEqual(codes, [
+      'en-IN',
+      'hi-IN',
+      'bn-IN',
+      'ta-IN',
+      'te-IN',
+      'mr-IN',
+      'ml-IN',
+    ]);
+    assert.ok(!codes.includes('es-ES' as never), 'Must not include Spanish');
+    assert.ok(!codes.includes('es' as never), 'Must not include es');
+    assert.ok(!codes.includes('en-US' as never), 'Must not include en-US');
+    assert.equal(DEFAULT_LANGUAGE_CODE, 'en-IN');
+  });
+
+  it('resets removed or unknown languages cleanly to en-IN', () => {
+    assert.equal(normalizeLanguageCode('en-US'), 'en-IN');
+    assert.equal(normalizeLanguageCode('es-ES'), 'en-IN');
+    assert.equal(normalizeLanguageCode('es'), 'en-IN');
+    assert.equal(normalizeLanguageCode('unknown'), 'en-IN');
+    assert.equal(normalizeLanguageCode('ml-IN'), 'ml-IN');
+  });
+
+  it('resolves NEXT_PUBLIC_API_URL first and blocks localhost in production', () => {
+    assert.equal(
+      resolveApiBaseUrl({
+        NEXT_PUBLIC_API_URL: 'https://api.example.com/',
+        NEXT_PUBLIC_API_BASE_URL: 'https://fallback.example.com',
+        NODE_ENV: 'production',
+      }),
+      'https://api.example.com'
+    );
+    assert.equal(
+      resolveApiBaseUrl({
+        NEXT_PUBLIC_API_URL: 'http://localhost:8000',
+        NODE_ENV: 'production',
+      }),
+      ''
+    );
+    assert.equal(
+      resolveApiBaseUrl({
+        NODE_ENV: 'development',
+      }),
+      'http://localhost:8000'
+    );
   });
 });
 
@@ -109,10 +153,18 @@ describe('Phase 6: Fast Voice & Sentence Chunking', () => {
     assert.equal(chunks[1], 'यह दूसरा वाक्य है।');
   });
 
-  it('accurately detects Latin vs Devanagari script for voice selection', () => {
+  it('accurately detects Latin vs Devanagari vs Indic (including Malayalam) script for voice selection', () => {
     assert.equal(detectScript('OSI Model Layer 7 Application Layer'), 'latin');
     assert.equal(detectScript('नेत्रसाथी आवाज़ अध्ययन सहायक'), 'devanagari');
     assert.equal(detectScript('கணினி நெட்வொர்க்கிங்'), 'indic');
+    assert.equal(detectScript('മലയാളം പഠന സഹായി'), 'indic');
+    // Mostly English paragraph with only a short Malayalam disclaimer prefix remains latin
+    assert.equal(
+      detectScript(
+        'PHOTOSYNTHESIS is the process where plants use sunlight and carbon dioxide to create food. അധിക സഹായം: Think of it like cooking food.'
+      ),
+      'latin'
+    );
   });
 });
 
@@ -324,5 +376,23 @@ describe('Phase 10: Real Multilingual Translation & Visual Grounding', () => {
     const localizedReal = getLocalizedBlock(demoBlock, 'hi-IN', false);
     assert.equal(localizedReal.title, demoBlock.title);
     assert.equal(localizedReal.text, demoBlock.explanation_text);
+  });
+});
+
+describe('Phase 11: Strong Password Policy Validation', () => {
+  it('rejects passwords missing length, uppercase, lowercase, digit, or special character', () => {
+    assert.equal(validatePasswordStrength('Short1!').valid, false);
+    assert.equal(validatePasswordStrength('alllowercase1!').valid, false);
+    assert.equal(validatePasswordStrength('ALLUPPERCASE1!').valid, false);
+    assert.equal(validatePasswordStrength('NoDigitsHere!').valid, false);
+    assert.equal(validatePasswordStrength('NoSpecialChar1').valid, false);
+  });
+
+  it('accepts strong passwords meeting all 5 criteria', () => {
+    const res = validatePasswordStrength('StudySecure123!');
+    assert.equal(res.valid, true);
+    assert.equal(res.score, 5);
+    assert.equal(res.strengthLabel, 'Strong');
+    assert.equal(res.errorMessage, null);
   });
 });

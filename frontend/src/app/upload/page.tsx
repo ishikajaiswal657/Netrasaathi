@@ -5,6 +5,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { getToken, subscribeAuth } from '@/lib/auth';
+import {
+  DEFAULT_LANGUAGE_CODE,
+  getStoredLanguageCode,
+  LanguageCode,
+  normalizeLanguageCode,
+  saveStoredLanguageCode,
+  SUPPORTED_LANGUAGES,
+} from '@/lib/languages';
 import { formatBytes } from '@/lib/utils';
 import { useAnnounce } from '@/components/accessibility/LiveAnnouncer';
 import { Button } from '@/components/ui/Button';
@@ -34,6 +42,7 @@ export default function UploadPage() {
   );
 
   const [file, setFile] = useState<File | null>(null);
+  const [documentLanguage, setDocumentLanguage] = useState<LanguageCode>(DEFAULT_LANGUAGE_CODE);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -51,6 +60,7 @@ export default function UploadPage() {
 
   useEffect(() => {
     let isMounted = true;
+    setDocumentLanguage(getStoredLanguageCode());
     // Check if cloud backend is currently awake
     api.checkHealth().catch(() => {
       if (isMounted) {
@@ -174,6 +184,7 @@ export default function UploadPage() {
             break;
           case 'ready':
           case 'completed':
+          case 'done':
             if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
             setIsProcessing(false);
             setSuccessDocId(String(docId));
@@ -228,7 +239,7 @@ export default function UploadPage() {
     }, 45000);
 
     try {
-      const res = await api.uploadDocument(file, token, abortController.signal);
+      const res = await api.uploadDocument(file, token, abortController.signal, documentLanguage);
       clearTimeout(timeoutId);
       setIsUploading(false);
       startStatusPolling(res.id, token);
@@ -586,6 +597,31 @@ export default function UploadPage() {
               )}
             </div>
           )}
+
+          {/* Optional Document OCR / Explanation Language */}
+          <div className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div>
+              <label htmlFor="upload-lang-select" className="text-xs font-bold text-slate-900 block">
+                Primary Document Language (OCR Hint)
+              </label>
+              <span className="text-[11px] text-slate-500">
+                English is always included automatically alongside your chosen language.
+              </span>
+            </div>
+            <select
+              id="upload-lang-select"
+              value={documentLanguage}
+              onChange={(e) => setDocumentLanguage(saveStoredLanguageCode(normalizeLanguageCode(e.target.value)))}
+              disabled={isUploading}
+              className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer"
+            >
+              {SUPPORTED_LANGUAGES.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.label === lang.nativeLabel ? lang.label : `${lang.label} (${lang.nativeLabel})`}
+                </option>
+              ))}
+            </select>
+          </div>
 
           {/* Action Buttons */}
           <div className="flex items-center justify-end gap-3 pt-2">

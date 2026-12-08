@@ -7,8 +7,8 @@ class TestConfig(unittest.TestCase):
     """Tests for application configuration loading and validation."""
 
     def test_default_settings(self):
-        """Verifies default settings when no overrides are passed."""
-        settings = Settings()
+        """Verifies default settings when no overrides or .env files are passed."""
+        settings = Settings(_env_file=None)
         self.assertEqual(settings.MODEL_NAME, "gpt-4o-mini")
         self.assertEqual(settings.ALGORITHM, "HS256")
         self.assertEqual(settings.MAX_FILE_SIZE_MB, 10)

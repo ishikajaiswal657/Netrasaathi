@@ -17,9 +17,13 @@ import {
   isSpeechRecognitionSupported,
   speakText,
   stopSpeech,
-  SUPPORTED_LANGUAGES,
   SpeechRecognizerInstance,
 } from '@/lib/speech';
+import {
+  LanguageCode,
+  normalizeLanguageCode,
+  SUPPORTED_LANGUAGES,
+} from '@/lib/languages';
 import { getLocalizedStrings, generateConceptBlocks } from '@/lib/multilingual';
 import { ExplanationBlock } from '@/lib/types';
 import { getBlockTypeDetails } from '@/lib/utils';
@@ -28,7 +32,7 @@ import { VisualRepresentation } from '@/components/reader/VisualRepresentation';
 interface DirectConceptExplainerModalProps {
   isOpen: boolean;
   onClose: () => void;
-  selectedLanguage: string;
+  selectedLanguage: LanguageCode;
 }
 
 export function DirectConceptExplainerModal({
@@ -36,7 +40,17 @@ export function DirectConceptExplainerModal({
   onClose,
   selectedLanguage,
 }: DirectConceptExplainerModalProps) {
-  const [language, setLanguage] = useState(selectedLanguage || 'en-IN');
+  const [language, setLanguage] = useState<LanguageCode>(normalizeLanguageCode(selectedLanguage));
+  const [voiceNotice, setVoiceNotice] = useState('');
+  const [isSttSupported, setIsSttSupported] = useState(true);
+
+  useEffect(() => {
+    setLanguage(normalizeLanguageCode(selectedLanguage));
+  }, [selectedLanguage]);
+
+  useEffect(() => {
+    setIsSttSupported(isSpeechRecognitionSupported());
+  }, []);
   const [isListening, setIsListening] = useState(false);
   const [queryText, setQueryText] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -64,13 +78,14 @@ export function DirectConceptExplainerModal({
       setStatusMessage(loc.greeting);
       speakText(loc.greeting, {
         lang: language,
+        onVoiceFallback: (msg) => setVoiceNotice(msg),
       });
     }
   }, [isOpen, language]);
 
   const startListening = () => {
     if (!isSpeechRecognitionSupported()) {
-      setStatusMessage('Speech recognition not supported in this browser. Please type your topic.');
+      setStatusMessage('Voice input is not supported in this browser (for example Firefox). Please type your topic below.');
       return;
     }
 
@@ -140,9 +155,11 @@ export function DirectConceptExplainerModal({
 
   const speakBlock = (block: ExplanationBlock) => {
     setActiveSpeakingBlockId(block.id);
+    setVoiceNotice('');
     const spokenText = `${block.title}. ${block.explanation_text}`;
     speakText(spokenText, {
       lang: language,
+      onVoiceFallback: (msg) => setVoiceNotice(msg),
       onEnd: () => {
         setActiveSpeakingBlockId(null);
       },
@@ -198,19 +215,23 @@ export function DirectConceptExplainerModal({
                 id="modal-lang-select"
                 value={language}
                 onChange={(e) => {
-                  const newLang = e.target.value;
+                  const newLang = normalizeLanguageCode(e.target.value);
                   setLanguage(newLang);
+                  setVoiceNotice('');
                   stopSpeech();
                   const newLoc = getLocalizedStrings(newLang);
                   setStatusMessage(newLoc.langChanged);
-                  speakText(newLoc.langChanged, { lang: newLang });
+                  speakText(newLoc.langChanged, {
+                    lang: newLang,
+                    onVoiceFallback: (msg) => setVoiceNotice(msg),
+                  });
                 }}
                 className="bg-transparent text-xs text-slate-800 font-semibold focus:outline-hidden cursor-pointer"
                 aria-label="Select assistant language"
               >
                 {SUPPORTED_LANGUAGES.map((lang) => (
                   <option key={lang.code} value={lang.code} className="bg-white text-slate-900">
-                    {lang.nativeName === lang.name ? lang.name : `${lang.nativeName} (${lang.name})`}
+                    {lang.nativeLabel === lang.label ? lang.label : `${lang.nativeLabel} (${lang.label})`}
                   </option>
                 ))}
               </select>
@@ -227,7 +248,25 @@ export function DirectConceptExplainerModal({
           </div>
         </div>
 
-        {/* 3D Voice Assistant Interactive Stage */}
+        {/* Browser Speech Recognition or Voice Fallback Notice */}
+        {!isSttSupported && (
+          <div
+            role="status"
+            className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium"
+          >
+            Voice input is not supported in this browser (for example Firefox). Type your topic in the box below or use Chrome or Edge.
+          </div>
+        )}
+        {voiceNotice && (
+          <div
+            role="status"
+            className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs font-medium"
+          >
+            {voiceNotice}
+          </div>
+        )}
+
+        {/* Voice-Wave Companion Interactive Stage */}
         <div className="flex flex-col items-center justify-center text-center space-y-3 py-2 bg-gradient-to-b from-blue-50/50 to-indigo-50/30 rounded-3xl border border-blue-100/60 p-5">
           <VoiceAvatar3D
             state={avatarState}

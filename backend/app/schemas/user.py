@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 # Defined user roles in Netrasaathi
@@ -15,10 +15,24 @@ class UserBase(BaseModel):
 class UserCreate(UserBase):
     """
     Schema for user signup.
-    Enforces minimum 8-character password length for basic credential security.
+    Enforces strong password requirements across length, case, digits, and special characters.
     """
-    password: str = Field(..., min_length=8, description="Password must be at least 8 characters long")
+    password: str = Field(
+        ...,
+        min_length=8,
+        max_length=128,
+        description=(
+            "Password must be at least 8 characters long and include uppercase, lowercase, "
+            "a number, and a special character."
+        ),
+    )
     role: UserRole = "student"
+
+    @field_validator("password")
+    @classmethod
+    def check_password_strength(cls, value: str) -> str:
+        from backend.app.security.passwords import validate_password_strength
+        return validate_password_strength(value)
 
 
 class UserLogin(BaseModel):

@@ -28,7 +28,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.config import get_settings
-from backend.app.database import SessionLocal, apply_migrations, get_db, init_db
+from backend.app.database import SessionLocal, apply_migrations, get_active_database_backend, get_db, init_db
 from backend.app.routers.auth import router as auth_router
 from backend.app.routers.documents import router as documents_router
 from backend.app.routers.admin import router as admin_router
@@ -118,7 +118,8 @@ if not os.environ.get("TESTING"):
     init_db()
 
 # Enable CORS for the Next.js frontend (local dev, Vercel production, and project preview deployments)
-cors_origins_env = os.environ.get("CORS_ORIGINS", "")
+settings_for_cors = get_settings()
+cors_origins_env = os.environ.get("CORS_ORIGINS") or getattr(settings_for_cors, "CORS_ORIGINS", "")
 allowed_origins = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
@@ -160,4 +161,9 @@ def root():
 @app.get("/health", tags=["Health"])
 def health_check():
     """Service health probe for load balancers and deployment verification."""
-    return {"status": "ok", "service": "Netrasaathi API"}
+    return {
+        "status": "ok",
+        "service": "Netrasaathi API",
+        "database_backend": get_active_database_backend(),
+        "commit": os.environ.get("RENDER_GIT_COMMIT", "local"),
+    }

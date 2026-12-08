@@ -1,6 +1,6 @@
 import re
 from pathlib import Path
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,7 @@ from backend.app.schemas.document import (
     AskQuestionResponse
 )
 from backend.app.security.dependencies import get_current_user
+from backend.app.services.languages import normalize_language_code, validate_explanation_language
 from backend.app.services.pipeline import process_document_background
 from backend.app.services.reader import process_document_pages
 from backend.app.services.vision import VisionService
@@ -44,6 +45,7 @@ router = APIRouter(prefix="/documents", tags=["Documents"])
 async def upload_document(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    language: str | None = Form(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -94,7 +96,8 @@ async def upload_document(
     db.commit()
 
     # 6. Enqueue background processing so the client gets an immediate HTTP 201 response
-    background_tasks.add_task(process_document_background, document.id)
+    preferred_lang = normalize_language_code(language) if language else None
+    background_tasks.add_task(process_document_background, document.id, preferred_lang)
 
     return document
 
@@ -338,7 +341,10 @@ def get_page_blocks(
 def get_page_explanation(
     document_id: int,
     page_number: int,
-    lang: str = Query("en-IN", description="Language code, e.g. hi-IN, en-IN, es-ES"),
+    lang: str = Query(
+        "en-IN",
+        description="Language code: en-IN, hi-IN, bn-IN, ta-IN, te-IN, mr-IN, ml-IN",
+    ),
     level: str = Query("detailed", description="Detail level: short, standard, detailed"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -362,7 +368,7 @@ def get_page_explanation(
     if not page:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Page not found")
 
-    clean_lang = lang.strip() if lang else "en-IN"
+    clean_lang = validate_explanation_language(lang)
     clean_level = level.strip().lower() if level else "detailed"
     if clean_level not in ["short", "standard", "detailed"]:
         clean_level = "detailed"

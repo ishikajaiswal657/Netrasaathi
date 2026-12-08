@@ -3,6 +3,10 @@
  * Defined strictly according to Netrasaathi_PRD.md and Netrasaathi_Architecture.md
  */
 
+import type { LanguageCode } from './languages';
+
+export type { LanguageCode };
+
 export type UserRole = 'student' | 'admin';
 
 export interface User {
@@ -32,6 +36,7 @@ export type DocumentStatus =
   | 'ready'
   | 'processing'
   | 'completed'
+  | 'done'
   | 'failed';
 
 export interface PageStatusItem {
@@ -93,7 +98,7 @@ export interface PageExplanationResponse {
   document_id: number | string;
   page_number: number;
   total_pages: number;
-  language: string;
+  language: LanguageCode;
   detail_level: string;
   page_topic?: string;
   one_line_summary?: string;

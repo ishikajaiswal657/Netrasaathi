@@ -43,12 +43,29 @@ class PrivacyService:
             from presidio_analyzer.nlp_engine import NlpEngineProvider
 
             # Configure spaCy en_core_web_sm offline NLP engine
+            try:
+                import spacy
+            except ImportError as exc:
+                raise RuntimeError(
+                    "spaCy is not installed. Run: pip install spacy>=3.7 && python -m spacy download en_core_web_sm"
+                ) from exc
+
+            if not spacy.util.is_package("en_core_web_sm"):
+                raise RuntimeError(
+                    "spaCy English model 'en_core_web_sm' is missing. Run: python -m spacy download en_core_web_sm"
+                )
+
             nlp_configuration = {
                 "nlp_engine_name": "spacy",
                 "models": [{"lang_code": "en", "model_name": "en_core_web_sm"}],
             }
-            provider = NlpEngineProvider(nlp_configuration=nlp_configuration)
-            analyzer = AnalyzerEngine(nlp_engine=provider.create_engine())
+            try:
+                provider = NlpEngineProvider(nlp_configuration=nlp_configuration)
+                analyzer = AnalyzerEngine(nlp_engine=provider.create_engine())
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Failed to initialize Presidio PII engine with 'en_core_web_sm': {exc}"
+                ) from exc
 
             # 1. Custom Indian Aadhaar Recognizer (12 digits, optional space separators)
             aadhaar_pattern = Pattern(

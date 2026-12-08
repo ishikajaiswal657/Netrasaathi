@@ -9,8 +9,15 @@ import {
   createAudioLevelMonitor,
   speakText,
   stopSpeech,
-  SUPPORTED_LANGUAGES,
 } from '@/lib/speech';
+import {
+  getLanguageOption,
+  getStoredLanguageCode,
+  LanguageCode,
+  normalizeLanguageCode,
+  saveStoredLanguageCode,
+  SUPPORTED_LANGUAGES,
+} from '@/lib/languages';
 import { useAnnounce } from '@/components/accessibility/LiveAnnouncer';
 import { VoiceActivityIndicator } from './VoiceActivityIndicator';
 import { VoiceAvatar3D, AvatarState } from './VoiceAvatar3D';
@@ -46,13 +53,15 @@ export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionP
   const [errorMessage, setErrorMessage] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [isSttSupported, setIsSttSupported] = useState(true);
-  const [speechLanguage, setSpeechLanguage] = useState('en-IN');
+  const [speechLanguage, setSpeechLanguage] = useState<LanguageCode>('en-IN');
+  const [voiceNotice, setVoiceNotice] = useState('');
 
   const streamRef = useRef<MediaStream | null>(null);
   const stopAudioMonitorRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     setIsSttSupported(isSpeechRecognitionSupported());
+    setSpeechLanguage(getStoredLanguageCode());
     return () => {
       if (stopAudioMonitorRef.current) {
         stopAudioMonitorRef.current();
@@ -67,7 +76,7 @@ export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionP
     setErrorMessage('');
     if (!isSpeechRecognitionSupported()) {
       const msg =
-        'Speech recognition is not supported in this browser. You can type your question in the text box below.';
+        'Speech recognition is not supported in this browser (for example Firefox). Please type your question in the text box below.';
       setErrorMessage(msg);
       announceAssertive(msg);
       return;
@@ -170,9 +179,11 @@ export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionP
       const spokenResponse = `${res.answer}${citationMsg}`;
       announcePolite(`Answer received: ${spokenResponse}`);
 
+      setVoiceNotice('');
       speakText(spokenResponse, {
         rate: 1.0,
         lang: speechLanguage,
+        onVoiceFallback: (msg) => setVoiceNotice(msg),
         onStart: () => setIsAnsweringAloud(true),
         onEnd: () => setIsAnsweringAloud(false),
         onError: () => setIsAnsweringAloud(false),
@@ -198,9 +209,11 @@ export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionP
     }
 
     setIsAnsweringAloud(true);
+    setVoiceNotice('');
     speakText(answer, {
       rate: 1.0,
       lang: speechLanguage,
+      onVoiceFallback: (msg) => setVoiceNotice(msg),
       onEnd: () => setIsAnsweringAloud(false),
       onError: () => setIsAnsweringAloud(false),
     });
@@ -261,14 +274,17 @@ export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionP
               id="stt-lang-select"
               value={speechLanguage}
               onChange={(e) => {
-                setSpeechLanguage(e.target.value);
-                announcePolite(`Speech language set to ${e.target.value}`);
+                const next = saveStoredLanguageCode(normalizeLanguageCode(e.target.value));
+                setSpeechLanguage(next);
+                setVoiceNotice('');
+                const opt = getLanguageOption(next);
+                announcePolite(`Speech language set to ${opt.label}`);
               }}
               className="bg-transparent text-xs text-slate-900 font-bold focus:outline-hidden cursor-pointer"
             >
               {SUPPORTED_LANGUAGES.map((lang) => (
                 <option key={lang.code} value={lang.code} className="bg-white text-slate-900">
-                  {lang.nativeName === lang.name ? lang.name : `${lang.nativeName} (${lang.name})`}
+                  {lang.nativeLabel === lang.label ? lang.label : `${lang.nativeLabel} (${lang.label})`}
                 </option>
               ))}
             </select>
@@ -290,6 +306,29 @@ export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionP
         </div>
       </div>
 
+      {/* Browser speech support or voice fallback notice */}
+      {!isSttSupported && (
+        <div
+          role="status"
+          className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm flex items-start gap-2.5 shadow-xs"
+        >
+          <HelpCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>
+            Voice input is not supported in this browser (for example Firefox). You can type your question in the text box below, or use Chrome or Edge for microphone input.
+          </span>
+        </div>
+      )}
+
+      {voiceNotice && (
+        <div
+          role="status"
+          className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs sm:text-sm flex items-start gap-2.5 shadow-xs"
+        >
+          <Volume2 className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" aria-hidden="true" />
+          <span>{voiceNotice}</span>
+        </div>
+      )}
+
       {/* Error alert */}
       {errorMessage && (
         <div
@@ -301,9 +340,9 @@ export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionP
         </div>
       )}
 
-      {/* Voice Dictation Hub with 3D Avatar */}
+      {/* Voice Dictation Hub with Calm Voice-Wave Companion */}
       <div className="flex flex-col items-center justify-center p-6 bg-gradient-to-b from-blue-50/50 via-indigo-50/30 to-slate-50/80 rounded-2xl border border-blue-100/80 text-center space-y-4">
-        {/* 3D Interactive Avatar */}
+        {/* Calming Voice-Wave Indicator */}
         <VoiceAvatar3D
           size="md"
           state={avatarState}

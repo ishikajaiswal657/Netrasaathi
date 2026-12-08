@@ -15,7 +15,7 @@ Netrasaathi is an accessible, voice-first web platform engineered for visually, 
 2. **Privacy Layer (FR16 & PRD)**:
    * Automatic redaction of sensitive Indian and global PII (Aadhaar numbers, PAN cards, phone numbers, email addresses) using Microsoft Presidio and spaCy NLP before external AI processing.
    * Lazy loading of heavy NLP models to preserve memory on cloud container runtimes.
-   * Solid opaque black burn-in image redaction on 150 DPI page scans.
+   * Solid opaque black burn-in image redaction on 200 DPI page scans.
    * Audit trail records timestamps and actions only, strictly omitting raw document text or student question transcripts.
 
 3. **Multi-Modal Visual Understanding (OpenAI Vision AI)**:
@@ -24,7 +24,7 @@ Netrasaathi is an accessible, voice-first web platform engineered for visually, 
    * Clear error handling and fallback to raw extracted OCR text when external AI services are offline.
 
 4. **Spoken Audio Reader & Multilingual Support**:
-   * Client-side Web Speech synthesis supporting Indian English, US English, Hindi, Bengali, Tamil, Telugu, Marathi, and Spanish.
+   * Client-side Web Speech synthesis supporting the 7 official languages: English (India), Hindi, Bengali, Tamil, Telugu, Marathi, and Malayalam.
    * Low-latency sentence chunking: sentences are spoken incrementally, starting audio in under 50ms rather than buffering entire paragraphs.
    * Script-aware voice selection: automatically routes English text to Indian English (`en-IN`) even if the student's interface is set to Hindi, avoiding phonetic distortion.
    * Real-time word-boundary tracking with synchronized highlighted captions for deaf and hard-of-hearing learners.
@@ -47,6 +47,7 @@ Netrasaathi is an accessible, voice-first web platform engineered for visually, 
    * Background asynchronous processing pipeline: uploads return immediately (`uploaded`), while pages are parsed, redacted, and analyzed sequentially in the background.
    * Database URL normalization: automatically translates `postgres://` to `postgresql://` for modern SQLAlchemy drivers.
    * Ephemeral disk resilience: if a container restart removes temporary scans, the API serves persistent text blocks and structured cards without crashing.
+   * Free Render disks reset on restart. Connect a managed PostgreSQL database (such as **Neon** or **Supabase** free tier) to Render's `DATABASE_URL` (e.g., `postgresql://USER:PASSWORD@HOST/DBNAME?sslmode=require`) so user accounts (stored as salted bcrypt password hashes) and study metadata persist permanently across restarts. Use a persistent disk or cloud storage for uploaded page scans.
    * Concurrency locks and explicit garbage collection (`gc.collect()`) to operate stably within a 512 MB RAM limit.
 
 ---
@@ -89,7 +90,7 @@ Netrasaathi/
 ### Prerequisites
 * Python 3.11+
 * Node.js 18+ (tested on Node.js 20+)
-* Optional: Tesseract OCR (if local OCR is required)
+* Optional: Tesseract OCR (if local OCR is required). On Windows, install the extra Tesseract language data files (ben, tam, tel, mar, mal) and set TESSERACT_CMD.
 
 ### 1. Environment Configuration
 Create a `.env` file in the project root by copying `.env.example`:
@@ -108,8 +109,13 @@ DATABASE_URL=sqlite:///./netrasaathi.db
 UPLOAD_DIR=uploads
 OPENAI_API_KEY=your-openai-api-key-here
 MODEL_NAME=gpt-4o-mini
+OPENAI_VISION_MODEL=gpt-4o-mini
+TEXT_MODEL=gpt-4o-mini
+OPENAI_TTS_MODEL=tts-1
 MAX_FILE_SIZE_MB=10
 MAX_PAGES=30
+OCR_LANGUAGES=eng+hin+ben+tam+tel+mar+mal
+CORS_ORIGINS=https://netrasaathi-app.vercel.app,http://localhost:3000
 ```
 
 ### 2. Backend Setup & Run

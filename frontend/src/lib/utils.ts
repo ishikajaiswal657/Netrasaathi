@@ -30,7 +30,7 @@ export function formatDate(dateString?: string): string {
   if (!dateString) return 'Unknown date';
   try {
     const d = new Date(dateString);
-    return d.toLocaleDateString('en-US', {
+    return d.toLocaleDateString('en-IN', {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -102,6 +102,7 @@ export function getStatusDetails(status: DocumentStatus): {
   switch (status) {
     case 'ready':
     case 'completed':
+    case 'done':
       return {
         label: 'Ready to Read',
         badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200 font-bold',

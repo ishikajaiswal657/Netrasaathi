@@ -10,6 +10,14 @@ export const metadata: Metadata = {
   title: 'Netrasaathi — Accessible AI Study Platform',
   description:
     'An accessible, voice-first assistive platform that translates diagrams, flowcharts, graphs, formulas, and STEM courseware into structured, plain-English audio for visually impaired students.',
+  icons: {
+    icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/favicon.ico', sizes: 'any' },
+    ],
+    shortcut: '/icon.svg',
+    apple: '/icon.svg',
+  },
 };
 
 export default function RootLayout({
@@ -53,7 +61,7 @@ export default function RootLayout({
           <footer className="bg-[#05050f] border-t border-white/[0.08] py-8 px-4 text-sm text-slate-400">
             <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <Logo size="sm" showSubtitle={false} />
+                <Logo size="sm" showSubtitle={false} variant="light" />
                 <span className="text-slate-600 hidden sm:inline">|</span>
                 <p className="text-xs text-slate-400 font-medium">
                   Universal Assistive Courseware &amp; Vision Engine
