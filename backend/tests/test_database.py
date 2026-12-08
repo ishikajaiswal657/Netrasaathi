@@ -97,6 +97,25 @@ class TestDatabaseAndPersistence(unittest.TestCase):
         sqlite_url = "sqlite:///./netrasaathi.db"
         self.assertEqual(normalize_database_url(sqlite_url), sqlite_url)
 
+    def test_postgres_connect_args_forces_ipv4_hostaddr(self):
+        """Cloud hosts without IPv6 (e.g. Render) must prefer resolved IPv4 hostaddr while keeping TLS hostname."""
+        import socket
+        from unittest.mock import patch
+        from backend.app.database import get_connect_args
+
+        neon_url = "postgresql://user:secret@ep-bitter-voice.us-east-2.aws.neon.tech/neondb?sslmode=require"
+        fake_addr = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("54.175.10.20", 5432))]
+        with patch("backend.app.database.socket.getaddrinfo", return_value=fake_addr) as mock_dns:
+            args = get_connect_args(neon_url)
+            mock_dns.assert_called_once_with(
+                "ep-bitter-voice.us-east-2.aws.neon.tech",
+                5432,
+                socket.AF_INET,
+                socket.SOCK_STREAM,
+            )
+            self.assertEqual(args["connect_timeout"], 10)
+            self.assertEqual(args["hostaddr"], "54.175.10.20")
+
     def test_missing_image_returns_404_with_expired_message(self):
         """
         When ephemeral disk on Render wipes ./uploads, the image endpoint must return
