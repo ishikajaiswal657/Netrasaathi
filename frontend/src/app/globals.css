@@ -129,24 +129,7 @@ body {
   animation: audio-bar-pulse 0.8s ease-in-out infinite 0.4s; 
 }
 
-/* Voice-wave calm companion pulse animation */
-@keyframes calm-wave-pulse {
-  0%, 100% {
-    transform: scaleY(0.55);
-    opacity: 0.85;
-  }
-  50% {
-    transform: scaleY(1);
-    opacity: 1;
-  }
-}
-
-.calm-wave-bar {
-  transform-origin: center;
-  animation: calm-wave-pulse 1.15s ease-in-out infinite;
-}
-
-/* Slow orbital shimmer & glow animations */
+/* 3D Avatar slow spin and subtle float animations */
 @keyframes spin-slow {
   from {
     transform: rotate(0deg);

@@ -749,7 +749,7 @@ function ReaderView() {
           </aside>
         )}
 
-        {/* Reader Header Card with Calm Voice-Wave Indicator */}
+        {/* Reader Header Card with 3D Voice Assistant Avatar */}
         <section className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-sm space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="flex items-center gap-5">
