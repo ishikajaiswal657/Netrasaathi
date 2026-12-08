@@ -1,5 +1,6 @@
 import logging
 import os
+import socket
 import time
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from sqlalchemy import create_engine
@@ -41,16 +42,48 @@ def normalize_database_url(url: str) -> str:
     return cleaned
 
 
-def _build_engine(url: str):
-    """Creates a SQLAlchemy engine tuned for SQLite locally or managed PostgreSQL in production."""
-    connect_args: dict = {}
-    engine_kwargs: dict = {"pool_pre_ping": True}
+def resolve_ipv4_hostaddr(url: str) -> str | None:
+    """
+    Resolves a PostgreSQL hostname strictly to an IPv4 address via AF_INET.
+    Cloud runtimes without outbound IPv6 (e.g. Render) fail when Neon resolves to IPv6 first;
+    passing hostaddr=<ipv4> keeps the original hostname in the URL for TLS SNI verification.
+    """
+    if not url or not url.startswith("postgresql"):
+        return None
+    try:
+        parsed = urlparse(url)
+        host = parsed.hostname
+        port = parsed.port or 5432
+        if not host:
+            return None
+        infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+        if infos:
+            return infos[0][4][0]
+    except Exception:
+        return None
+    return None
 
+
+def get_connect_args(url: str) -> dict:
+    """Builds SQLAlchemy connect_args for SQLite or PostgreSQL (with IPv4 hostaddr preference)."""
+    connect_args: dict = {}
     if url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
     elif url.startswith("postgresql"):
         # Allow up to 10s for serverless PostgreSQL cold starts (e.g. Neon auto-suspend wake)
         connect_args["connect_timeout"] = 10
+        ipv4 = resolve_ipv4_hostaddr(url)
+        if ipv4:
+            connect_args["hostaddr"] = ipv4
+    return connect_args
+
+
+def _build_engine(url: str):
+    """Creates a SQLAlchemy engine tuned for SQLite locally or managed PostgreSQL in production."""
+    connect_args = get_connect_args(url)
+    engine_kwargs: dict = {"pool_pre_ping": True}
+
+    if url.startswith("postgresql"):
         engine_kwargs["pool_recycle"] = 300
 
     return create_engine(url, connect_args=connect_args, **engine_kwargs)

@@ -15,7 +15,7 @@ for p in [str(root_dir), str(backend_dir)]:
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from backend.app.database import Base, normalize_database_url
+from backend.app.database import Base, get_connect_args, normalize_database_url
 from backend.app.config import get_settings
 from backend.app.models.user import User  # noqa: F401
 from backend.app.models.document import Document, Page, Block, PageExplanation  # noqa: F401
@@ -79,6 +79,7 @@ def run_migrations_online() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=get_connect_args(db_url),
     )
 
     with connectable.connect() as connection:
