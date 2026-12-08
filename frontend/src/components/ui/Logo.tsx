@@ -3,20 +3,28 @@ import React from 'react';
 interface LogoProps {
   size?: 'sm' | 'md' | 'lg';
   showSubtitle?: boolean;
+  showWordmark?: boolean;
+  variant?: 'default' | 'light';
   className?: string;
 }
 
-export function Logo({ size = 'md', showSubtitle = true, className = '' }: LogoProps) {
+export function Logo({
+  size = 'md',
+  showSubtitle = true,
+  showWordmark = true,
+  variant = 'default',
+  className = '',
+}: LogoProps) {
   const pixelSize = {
-    sm: 28,
-    md: 36,
-    lg: 44,
+    sm: 30,
+    md: 38,
+    lg: 46,
   }[size];
 
   const iconDimensions = {
-    sm: 'w-7 h-7',
-    md: 'w-9 h-9',
-    lg: 'w-11 h-11',
+    sm: 'w-[30px] h-[30px]',
+    md: 'w-[38px] h-[38px]',
+    lg: 'w-[46px] h-[46px]',
   }[size];
 
   const titleSize = {
@@ -25,12 +33,19 @@ export function Logo({ size = 'md', showSubtitle = true, className = '' }: LogoP
     lg: 'text-2xl',
   }[size];
 
+  const isLight = variant === 'light';
+
   return (
-    <div className={`flex items-center gap-3 select-none ${className}`}>
-      {/* Sleek Glassmorphic Emblem: Optic Iris & Acoustic Wave */}
+    <div className={`inline-flex items-center gap-3 select-none ${className}`}>
+      {/* Netrasaathi Geometric Vector Mark: Vision Contour + Voice Waveform */}
       <div
         className={`relative ${iconDimensions} shrink-0`}
-        style={{ width: `${pixelSize}px`, height: `${pixelSize}px`, minWidth: `${pixelSize}px`, minHeight: `${pixelSize}px` }}
+        style={{
+          width: `${pixelSize}px`,
+          height: `${pixelSize}px`,
+          minWidth: `${pixelSize}px`,
+          minHeight: `${pixelSize}px`,
+        }}
       >
         <svg
           viewBox="0 0 48 48"
@@ -38,86 +53,84 @@ export function Logo({ size = 'md', showSubtitle = true, className = '' }: LogoP
           height={pixelSize}
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
-          className="w-full h-full drop-shadow-[0_0_16px_rgba(129,140,248,0.5)]"
-          style={{ width: `${pixelSize}px`, height: `${pixelSize}px`, maxWidth: `${pixelSize}px`, maxHeight: `${pixelSize}px` }}
+          className="w-full h-full drop-shadow-xs"
+          style={{
+            width: `${pixelSize}px`,
+            height: `${pixelSize}px`,
+            maxWidth: `${pixelSize}px`,
+            maxHeight: `${pixelSize}px`,
+          }}
           aria-hidden="true"
         >
           <defs>
-            <linearGradient id="netraGradPrimary" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#a855f7" />
-              <stop offset="50%" stopColor="#6366f1" />
-              <stop offset="100%" stopColor="#38bdf8" />
+            <linearGradient id="nsLogoBg" x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#1E3A8A" />
+              <stop offset="55%" stopColor="#1D4ED8" />
+              <stop offset="100%" stopColor="#0284C7" />
             </linearGradient>
-            <linearGradient id="netraGradAccent" x1="0%" y1="100%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#38bdf8" />
-              <stop offset="100%" stopColor="#c084fc" />
+            <linearGradient id="nsWaveAccent" x1="18" y1="16" x2="30" y2="32" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#7DD3FC" />
+              <stop offset="100%" stopColor="#38BDF8" />
             </linearGradient>
           </defs>
 
-          {/* Outer Rounded Geometric Shield with Educational Royal Blue Depth */}
+          {/* Architectural Rounded Mark Surface */}
           <rect
-            x="3"
-            y="3"
-            width="42"
-            height="42"
-            rx="13"
-            fill="#2563eb"
-            stroke="#1d4ed8"
+            x="2"
+            y="2"
+            width="44"
+            height="44"
+            rx="12"
+            fill="url(#nsLogoBg)"
+          />
+          <rect
+            x="2.75"
+            y="2.75"
+            width="42.5"
+            height="42.5"
+            rx="11.25"
+            stroke="#FFFFFF"
+            strokeOpacity="0.16"
             strokeWidth="1.5"
           />
 
-          {/* Optical Eye Contour */}
+          {/* Clean Vision Contour (Book & Eye Synthesis) */}
           <path
-            d="M9 24C13.5 17 18.5 14 24 14C29.5 14 34.5 17 39 24C34.5 31 29.5 34 24 34C18.5 34 13.5 31 9 24Z"
-            stroke="#ffffff"
-            strokeWidth="2.2"
+            d="M8.5 24C12.8 16.8 18.1 13.5 24 13.5C29.9 13.5 35.2 16.8 39.5 24C35.2 31.2 29.9 34.5 24 34.5C18.1 34.5 12.8 31.2 8.5 24Z"
+            stroke="#FFFFFF"
+            strokeWidth="2.4"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
 
-          {/* Central Sensor Iris */}
-          <circle
-            cx="24"
-            cy="24"
-            r="5"
-            fill="#38bdf8"
-          />
-
-          {/* Focal Light Aperture */}
-          <circle
-            cx="22.5"
-            cy="22.5"
-            r="1.6"
-            fill="#ffffff"
-          />
-
-          {/* Acoustic Resonance Waves */}
-          <path
-            d="M17 21C16 22 16 26 17 27"
-            stroke="#93c5fd"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
-          <path
-            d="M31 21C32 22 32 26 31 27"
-            stroke="#93c5fd"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
+          {/* Balanced Center Voice Equalizer Bars (Acoustic Companion) */}
+          <rect x="19" y="19.5" width="2.5" height="9" rx="1.25" fill="url(#nsWaveAccent)" />
+          <rect x="22.75" y="16.5" width="2.5" height="15" rx="1.25" fill="#FFFFFF" />
+          <rect x="26.5" y="19.5" width="2.5" height="9" rx="1.25" fill="url(#nsWaveAccent)" />
         </svg>
       </div>
 
-      {/* Brand Typography */}
-      <div className="leading-tight">
-        <span className={`${titleSize} font-extrabold tracking-tight text-slate-900 block`}>
-          Netrasaathi
-        </span>
-        {showSubtitle && (
-          <span className="text-[10px] font-bold tracking-wider uppercase text-blue-600 block">
-            Accessible AI Study Assistant
+      {/* Brand Wordmark */}
+      {showWordmark && (
+        <div className="leading-tight text-left">
+          <span
+            className={`${titleSize} font-extrabold tracking-tight block ${
+              isLight ? 'text-white' : 'text-slate-900'
+            }`}
+          >
+            Netrasaathi
           </span>
-        )}
-      </div>
+          {showSubtitle && (
+            <span
+              className={`text-[10px] font-bold tracking-wider uppercase block ${
+                isLight ? 'text-sky-300' : 'text-blue-700'
+              }`}
+            >
+              Accessible AI Study Assistant
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

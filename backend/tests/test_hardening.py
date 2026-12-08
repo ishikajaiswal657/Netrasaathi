@@ -17,9 +17,12 @@ class TestRenderHardening(unittest.TestCase):
     """
 
     def test_health_check_returns_ok_immediately(self):
-        """The health_check probe must return status ok immediately without blocking."""
+        """The health_check probe must return status ok and diagnostic metadata without blocking."""
         res = health_check()
-        self.assertEqual(res, {"status": "ok", "service": "Netrasaathi API"})
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["service"], "Netrasaathi API")
+        self.assertIn(res["database_backend"], ("sqlite", "postgresql"))
+        self.assertIn("commit", res)
 
     def test_root_endpoint_returns_expected_metadata(self):
         """The root endpoint must provide service status and documentation paths."""

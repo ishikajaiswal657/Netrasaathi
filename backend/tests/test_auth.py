@@ -84,7 +84,7 @@ class TestAuthAndRoles(unittest.TestCase):
         """Verifies successful registration of a student user."""
         payload = {
             "email": "student1@netrasaathi.org",
-            "password": "SecureStudentPass123",
+            "password": "SecureStudentPass123!",
             "role": "student"
         }
         response = self.client.post("/auth/signup", json=payload)
@@ -99,7 +99,7 @@ class TestAuthAndRoles(unittest.TestCase):
         """Prevents multiple registrations with the exact same email."""
         payload = {
             "email": "student_dup@netrasaathi.org",
-            "password": "SecureStudentPass123",
+            "password": "SecureStudentPass123!",
             "role": "student"
         }
         res1 = self.client.post("/auth/signup", json=payload)
@@ -119,18 +119,38 @@ class TestAuthAndRoles(unittest.TestCase):
         response = self.client.post("/auth/signup", json=payload)
         self.assertEqual(response.status_code, 422)
 
+    def test_signup_weak_passwords_rejected(self):
+        """Enforces strong password policy (length >= 8, uppercase, lowercase, digit, special char)."""
+        weak_cases = [
+            "short",          # too short + missing upper, digit, special
+            "alllowercase1!", # missing uppercase
+            "ALLUPPERCASE1!", # missing lowercase
+            "NoNumbersHere!", # missing digit
+            "NoSpecialChar1", # missing special char
+        ]
+        for idx, pwd in enumerate(weak_cases):
+            res = self.client.post(
+                "/auth/signup",
+                json={
+                    "email": f"weak{idx}@netrasaathi.org",
+                    "password": pwd,
+                    "role": "student",
+                },
+            )
+            self.assertEqual(res.status_code, 422, f"Expected 422 for weak password '{pwd}'")
+
     def test_login_success_and_jwt_issuance(self):
         """Verifies that valid credentials produce an access token with expected claims."""
         signup_payload = {
             "email": "login_test@netrasaathi.org",
-            "password": "MyPassword1234",
+            "password": "MyPassword1234!",
             "role": "student"
         }
         self.client.post("/auth/signup", json=signup_payload)
 
         login_payload = {
             "email": "login_test@netrasaathi.org",
-            "password": "MyPassword1234"
+            "password": "MyPassword1234!"
         }
         response = self.client.post("/auth/login", json=login_payload)
         self.assertEqual(response.status_code, 200)
@@ -147,7 +167,7 @@ class TestAuthAndRoles(unittest.TestCase):
         """Rejects authentication when the password does not match the stored hash."""
         signup_payload = {
             "email": "wrong_pwd@netrasaathi.org",
-            "password": "CorrectPassword123",
+            "password": "CorrectPassword123!",
             "role": "student"
         }
         self.client.post("/auth/signup", json=signup_payload)
@@ -163,14 +183,14 @@ class TestAuthAndRoles(unittest.TestCase):
         """Checks that /me endpoint returns the authenticated user profile."""
         signup_payload = {
             "email": "me_test@netrasaathi.org",
-            "password": "ValidPassword123",
+            "password": "ValidPassword123!",
             "role": "student"
         }
         self.client.post("/auth/signup", json=signup_payload)
 
         login_response = self.client.post("/auth/login", json={
             "email": "me_test@netrasaathi.org",
-            "password": "ValidPassword123"
+            "password": "ValidPassword123!"
         })
         token = login_response.json()["access_token"]
 
@@ -190,24 +210,24 @@ class TestAuthAndRoles(unittest.TestCase):
         # 1. Create a student and an admin
         self.client.post("/auth/signup", json={
             "email": "student_rbac@netrasaathi.org",
-            "password": "PassWordStudent123",
+            "password": "PassWordStudent123!",
             "role": "student"
         })
         self.client.post("/auth/signup", json={
             "email": "admin_rbac@netrasaathi.org",
-            "password": "PassWordAdmin123",
+            "password": "PassWordAdmin123!",
             "role": "admin"
         })
 
         # 2. Login both
         student_token = self.client.post("/auth/login", json={
             "email": "student_rbac@netrasaathi.org",
-            "password": "PassWordStudent123"
+            "password": "PassWordStudent123!"
         }).json()["access_token"]
 
         admin_token = self.client.post("/auth/login", json={
             "email": "admin_rbac@netrasaathi.org",
-            "password": "PassWordAdmin123"
+            "password": "PassWordAdmin123!"
         }).json()["access_token"]
 
         # 3. Student tries accessing admin route -> 403 Forbidden

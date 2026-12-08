@@ -47,7 +47,7 @@ Netrasaathi is an accessible, voice-first web platform engineered for visually, 
    * Background asynchronous processing pipeline: uploads return immediately (`uploaded`), while pages are parsed, redacted, and analyzed sequentially in the background.
    * Database URL normalization: automatically translates `postgres://` to `postgresql://` for modern SQLAlchemy drivers.
    * Ephemeral disk resilience: if a container restart removes temporary scans, the API serves persistent text blocks and structured cards without crashing.
-   * Free Render disks reset on restart. Use Render Postgres, and a persistent disk or cloud storage for uploads.
+   * Free Render disks reset on restart. Connect a managed PostgreSQL database (such as **Neon** or **Supabase** free tier) to Render's `DATABASE_URL` (e.g., `postgresql://USER:PASSWORD@HOST/DBNAME?sslmode=require`) so user accounts (stored as salted bcrypt password hashes) and study metadata persist permanently across restarts. Use a persistent disk or cloud storage for uploaded page scans.
    * Concurrency locks and explicit garbage collection (`gc.collect()`) to operate stably within a 512 MB RAM limit.
 
 ---

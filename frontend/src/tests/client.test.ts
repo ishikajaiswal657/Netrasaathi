@@ -11,6 +11,7 @@ import {
 import { parseVoiceCommand, splitIntoSentences, detectScript } from '../lib/speech';
 import { shouldShowDemoBanner } from '../components/ui/DemoBanner';
 import { getLocalizedBlock } from '../lib/multilingual';
+import { validatePasswordStrength } from '../lib/password';
 import { ExplanationBlock } from '../lib/types';
 import {
   MOCK_STUDENT_USER,
@@ -375,5 +376,23 @@ describe('Phase 10: Real Multilingual Translation & Visual Grounding', () => {
     const localizedReal = getLocalizedBlock(demoBlock, 'hi-IN', false);
     assert.equal(localizedReal.title, demoBlock.title);
     assert.equal(localizedReal.text, demoBlock.explanation_text);
+  });
+});
+
+describe('Phase 11: Strong Password Policy Validation', () => {
+  it('rejects passwords missing length, uppercase, lowercase, digit, or special character', () => {
+    assert.equal(validatePasswordStrength('Short1!').valid, false);
+    assert.equal(validatePasswordStrength('alllowercase1!').valid, false);
+    assert.equal(validatePasswordStrength('ALLUPPERCASE1!').valid, false);
+    assert.equal(validatePasswordStrength('NoDigitsHere!').valid, false);
+    assert.equal(validatePasswordStrength('NoSpecialChar1').valid, false);
+  });
+
+  it('accepts strong passwords meeting all 5 criteria', () => {
+    const res = validatePasswordStrength('StudySecure123!');
+    assert.equal(res.valid, true);
+    assert.equal(res.score, 5);
+    assert.equal(res.strengthLabel, 'Strong');
+    assert.equal(res.errorMessage, null);
   });
 });

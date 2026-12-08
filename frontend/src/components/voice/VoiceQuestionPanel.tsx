@@ -340,9 +340,9 @@ export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionP
         </div>
       )}
 
-      {/* Voice Dictation Hub with 3D Avatar */}
+      {/* Voice Dictation Hub with Calm Voice-Wave Companion */}
       <div className="flex flex-col items-center justify-center p-6 bg-gradient-to-b from-blue-50/50 via-indigo-50/30 to-slate-50/80 rounded-2xl border border-blue-100/80 text-center space-y-4">
-        {/* 3D Interactive Avatar */}
+        {/* Calming Voice-Wave Indicator */}
         <VoiceAvatar3D
           size="md"
           state={avatarState}

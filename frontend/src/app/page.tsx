@@ -151,7 +151,7 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Right Column: 3D Voice Assistant Avatar Showcase */}
+            {/* Right Column: Calming Voice-Wave Companion Showcase */}
             <div className="shrink-0 flex flex-col items-center justify-center bg-gradient-to-br from-blue-50 via-sky-50 to-indigo-50/50 p-8 sm:p-10 rounded-3xl border border-blue-100 shadow-sm relative">
               <VoiceAvatar3D
                 size="xl"
@@ -159,7 +159,7 @@ export default function HomePage() {
                 speechBubbleText={
                   isPlayingDemo
                     ? 'Narrating: OSI 7-Layer Architecture Model'
-                    : 'Click me to listen to my voice!'
+                    : 'Click to hear calm voice preview'
                 }
                 onClick={handleDemoAudio}
                 className="cursor-pointer"

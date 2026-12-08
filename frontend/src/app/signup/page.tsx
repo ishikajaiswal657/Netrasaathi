@@ -4,10 +4,11 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
+import { validatePasswordStrength } from '@/lib/password';
 import { useAnnounce } from '@/components/accessibility/LiveAnnouncer';
 import { Button } from '@/components/ui/Button';
 import { Logo } from '@/components/ui/Logo';
-import { Eye, EyeOff, Lock, Mail, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, AlertCircle, CheckCircle2, Circle } from 'lucide-react';
 
 export default function SignupPage() {
   const router = useRouter();
@@ -20,6 +21,8 @@ export default function SignupPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const passwordCheck = validatePasswordStrength(password);
+  const passwordsMatch = confirmPassword.length > 0 && password === confirmPassword;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,8 +36,10 @@ export default function SignupPage() {
       return;
     }
 
-    if (password.length < 8) {
-      const msg = 'Password must be at least 8 characters long.';
+    if (!passwordCheck.valid) {
+      const msg =
+        passwordCheck.errorMessage ||
+        'Please choose a stronger password that meets every listed requirement.';
       setErrorMessage(msg);
       announceAssertive(msg);
       return;
@@ -135,7 +140,7 @@ export default function SignupPage() {
               htmlFor="signup-password"
               className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
             >
-              Password (min. 8 characters) <span className="text-blue-600" aria-hidden="true">*</span>
+              Strong password (min. 8 characters) <span className="text-blue-600" aria-hidden="true">*</span>
             </label>
             <div className="relative">
               <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -149,9 +154,10 @@ export default function SignupPage() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="Create a strong password"
                 aria-required="true"
-                aria-invalid={Boolean(errorMessage)}
+                aria-describedby="password-requirements"
+                aria-invalid={Boolean(errorMessage && !passwordCheck.valid)}
                 className="block w-full pl-10 pr-11 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-slate-900 placeholder-slate-400 text-sm focus:outline-hidden focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-100 transition-all shadow-xs"
               />
               <button
@@ -166,6 +172,69 @@ export default function SignupPage() {
                   <Eye className="h-4 w-4" aria-hidden="true" />
                 )}
               </button>
+            </div>
+
+            {/* Accessible Password Strength Meter & Live Requirements Checklist */}
+            <div
+              id="password-requirements"
+              className="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2"
+              aria-live="polite"
+            >
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-700">Password strength</span>
+                <span
+                  className={`font-bold ${
+                    passwordCheck.score === 5
+                      ? 'text-emerald-700'
+                      : passwordCheck.score >= 3
+                      ? 'text-blue-700'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  {password ? `${passwordCheck.strengthLabel} (${passwordCheck.score}/5)` : 'Required: all 5 rules'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-5 gap-1.5" aria-hidden="true">
+                {[1, 2, 3, 4, 5].map((step) => (
+                  <span
+                    key={step}
+                    className={`h-1.5 rounded-full transition-colors ${
+                      passwordCheck.score >= step
+                        ? passwordCheck.score === 5
+                          ? 'bg-emerald-500'
+                          : passwordCheck.score >= 3
+                          ? 'bg-blue-500'
+                          : 'bg-amber-500'
+                        : 'bg-slate-200'
+                    }`}
+                  />
+                ))}
+              </div>
+
+              <ul className="space-y-1 pt-0.5 text-xs">
+                {passwordCheck.checks.map((rule) => (
+                  <li key={rule.id} className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-slate-700 font-medium">
+                      {rule.met ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Circle className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>{rule.label}</span>
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
+                        rule.met
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-white text-slate-500 border border-slate-200'
+                      }`}
+                    >
+                      {rule.met ? 'Met' : 'Needed'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
 
@@ -190,10 +259,22 @@ export default function SignupPage() {
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="••••••••"
                 aria-required="true"
-                aria-invalid={Boolean(errorMessage)}
+                aria-describedby={confirmPassword ? 'confirm-password-status' : undefined}
+                aria-invalid={Boolean(confirmPassword && !passwordsMatch)}
                 className="block w-full pl-10 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-slate-900 placeholder-slate-400 text-sm focus:outline-hidden focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-100 transition-all shadow-xs"
               />
             </div>
+            {confirmPassword.length > 0 && (
+              <p
+                id="confirm-password-status"
+                className={`mt-1.5 text-xs font-semibold ${
+                  passwordsMatch ? 'text-emerald-700' : 'text-rose-700'
+                }`}
+                aria-live="polite"
+              >
+                {passwordsMatch ? 'Passwords match.' : 'Passwords do not match yet.'}
+              </p>
+            )}
           </div>
 
           <Button

@@ -28,7 +28,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.config import get_settings
-from backend.app.database import SessionLocal, apply_migrations, get_db, init_db
+from backend.app.database import SessionLocal, apply_migrations, get_active_database_backend, get_db, init_db
 from backend.app.routers.auth import router as auth_router
 from backend.app.routers.documents import router as documents_router
 from backend.app.routers.admin import router as admin_router
@@ -164,5 +164,6 @@ def health_check():
     return {
         "status": "ok",
         "service": "Netrasaathi API",
+        "database_backend": get_active_database_backend(),
         "commit": os.environ.get("RENDER_GIT_COMMIT", "local"),
     }

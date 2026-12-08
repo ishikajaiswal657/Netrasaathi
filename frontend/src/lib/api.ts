@@ -160,10 +160,27 @@ async function request<T>(
   }
 
   if (!response.ok) {
-    const message =
-      typeof body === 'object' && body !== null && 'detail' in body
-        ? String((body as { detail: unknown }).detail)
-        : `Request failed with status ${response.status}`;
+    let message = `Request failed with status ${response.status}`;
+    if (typeof body === 'object' && body !== null && 'detail' in body) {
+      const detail = (body as { detail: unknown }).detail;
+      if (typeof detail === 'string') {
+        message = detail;
+      } else if (Array.isArray(detail)) {
+        const parts = detail
+          .map((item) => {
+            if (typeof item === 'object' && item !== null && 'msg' in item) {
+              return String((item as { msg: unknown }).msg).replace(/^Value error,\s*/i, '');
+            }
+            return typeof item === 'string' ? item : '';
+          })
+          .filter(Boolean);
+        if (parts.length > 0) {
+          message = parts.join(' ');
+        }
+      } else {
+        message = String(detail);
+      }
+    }
     throw new ApiError(message, response.status, body);
   }
 

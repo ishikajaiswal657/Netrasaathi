@@ -266,7 +266,7 @@ export function DirectConceptExplainerModal({
           </div>
         )}
 
-        {/* 3D Voice Assistant Interactive Stage */}
+        {/* Voice-Wave Companion Interactive Stage */}
         <div className="flex flex-col items-center justify-center text-center space-y-3 py-2 bg-gradient-to-b from-blue-50/50 to-indigo-50/30 rounded-3xl border border-blue-100/60 p-5">
           <VoiceAvatar3D
             state={avatarState}

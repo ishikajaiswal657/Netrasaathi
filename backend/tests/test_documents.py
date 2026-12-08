@@ -109,12 +109,12 @@ class TestDocumentUploadAndReading(unittest.TestCase):
         # Register and login Student A
         self.client.post("/auth/signup", json={
             "email": "studentA@netrasaathi.org",
-            "password": "PasswordStudentA123",
+            "password": "PasswordStudentA123!",
             "role": "student"
         })
         login_res_a = self.client.post("/auth/login", json={
             "email": "studentA@netrasaathi.org",
-            "password": "PasswordStudentA123"
+            "password": "PasswordStudentA123!"
         })
         self.token_a = login_res_a.json()["access_token"]
         self.headers_a = {"Authorization": f"Bearer {self.token_a}"}
@@ -122,12 +122,12 @@ class TestDocumentUploadAndReading(unittest.TestCase):
         # Register and login Student B (to test multi-tenant access controls)
         self.client.post("/auth/signup", json={
             "email": "studentB@netrasaathi.org",
-            "password": "PasswordStudentB123",
+            "password": "PasswordStudentB123!",
             "role": "student"
         })
         login_res_b = self.client.post("/auth/login", json={
             "email": "studentB@netrasaathi.org",
-            "password": "PasswordStudentB123"
+            "password": "PasswordStudentB123!"
         })
         self.token_b = login_res_b.json()["access_token"]
         self.headers_b = {"Authorization": f"Bearer {self.token_b}"}
