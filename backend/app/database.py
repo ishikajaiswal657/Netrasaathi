@@ -12,12 +12,21 @@ settings = get_settings()
 
 def normalize_database_url(url: str) -> str:
     """
-    Normalizes postgres:// scheme provided by cloud hosts to SQLAlchemy-compatible postgresql://
+    Normalizes postgres:// and postgresql+psycopg:// schemes to SQLAlchemy-compatible postgresql://
+    (using installed psycopg2-binary), strips accidental wrapping quotes/prefixes,
     and ensures hosted PostgreSQL providers (Neon, Supabase) enforce sslmode=require.
     """
     cleaned = (url or "").strip()
-    if cleaned.startswith("postgres://"):
-        cleaned = cleaned.replace("postgres://", "postgresql://", 1)
+    if cleaned.startswith("psql "):
+        cleaned = cleaned[5:].strip()
+    if "=" in cleaned and cleaned.split("=", 1)[0].strip().upper() in {"DATABASE_URL", "DATABASE_URL_POOLED"}:
+        cleaned = cleaned.split("=", 1)[1].strip()
+    cleaned = cleaned.strip().strip('"').strip("'").strip()
+
+    for alt_scheme in ("postgres://", "postgres+psycopg://", "postgresql+psycopg://", "postgres+psycopg2://"):
+        if cleaned.startswith(alt_scheme):
+            cleaned = "postgresql://" + cleaned[len(alt_scheme) :]
+            break
 
     if cleaned.startswith("postgresql://"):
         parsed = urlparse(cleaned)

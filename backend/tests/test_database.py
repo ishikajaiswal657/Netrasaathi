@@ -87,6 +87,12 @@ class TestDatabaseAndPersistence(unittest.TestCase):
         supabase_url = "postgresql://postgres:secret@db.abcdefg.supabase.co:5432/postgres?sslmode=require"
         self.assertEqual(normalize_database_url(supabase_url), supabase_url)
 
+        psycopg_v3_url = 'DATABASE_URL="postgresql+psycopg://user:secret@ep-calm-voice-1234.us-east-2.aws.neon.tech/neondb"'
+        self.assertEqual(
+            normalize_database_url(psycopg_v3_url),
+            "postgresql://user:secret@ep-calm-voice-1234.us-east-2.aws.neon.tech/neondb?sslmode=require",
+        )
+
         # Standard sqlite URL remains unchanged
         sqlite_url = "sqlite:///./netrasaathi.db"
         self.assertEqual(normalize_database_url(sqlite_url), sqlite_url)
