@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '@/lib/api';
 import { getToken } from '@/lib/auth';
+import { AskQuestionResponse, ExplanationBlock } from '@/lib/types';
+import { formatAnswerDisplayState, generateSampleQuestions } from '@/lib/qaHelpers';
 import {
   isSpeechRecognitionSupported,
   createSpeechRecognizer,
@@ -38,17 +40,25 @@ import {
 interface VoiceQuestionPanelProps {
   documentId: string;
   documentTitle: string;
+  currentPage?: number;
+  activeBlockIndex?: number;
+  blocks?: ExplanationBlock[];
 }
 
-export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionPanelProps) {
+export function VoiceQuestionPanel({
+  documentId,
+  documentTitle,
+  currentPage = 1,
+  activeBlockIndex = 1,
+  blocks = [],
+}: VoiceQuestionPanelProps) {
   const { announcePolite, announceAssertive } = useAnnounce();
 
   const [questionText, setQuestionText] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0.5);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [answer, setAnswer] = useState<string | null>(null);
-  const [relevantPages, setRelevantPages] = useState<number[]>([]);
+  const [answerResponse, setAnswerResponse] = useState<AskQuestionResponse | null>(null);
   const [isAnsweringAloud, setIsAnsweringAloud] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
@@ -161,26 +171,22 @@ export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionP
 
     setIsSubmitting(true);
     setErrorMessage('');
-    setAnswer(null);
-    setRelevantPages([]);
+    setAnswerResponse(null);
     announcePolite('Consulting your study notes, please wait...');
 
     try {
       const token = getToken();
-      const res = await api.askQuestion(documentId, query, token);
-      setAnswer(res.answer);
-      setRelevantPages(res.relevant_pages || []);
+      const res = await api.askQuestion(documentId, query, token, {
+        page_number: currentPage,
+        block_index: activeBlockIndex,
+      });
+      setAnswerResponse(res);
 
-      const citationMsg =
-        res.relevant_pages && res.relevant_pages.length > 0
-          ? ` Found on page ${res.relevant_pages.join(', ')}.`
-          : '';
-
-      const spokenResponse = `${res.answer}${citationMsg}`;
-      announcePolite(`Answer received: ${spokenResponse}`);
+      const display = formatAnswerDisplayState(res);
+      announcePolite(display.ariaAnnouncement);
 
       setVoiceNotice('');
-      speakText(spokenResponse, {
+      speakText(display.spokenText, {
         rate: 1.0,
         lang: speechLanguage,
         onVoiceFallback: (msg) => setVoiceNotice(msg),
@@ -200,8 +206,10 @@ export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionP
     }
   };
 
+  const displayState = answerResponse ? formatAnswerDisplayState(answerResponse) : null;
+
   const handleReadAnswerAloud = () => {
-    if (!answer) return;
+    if (!displayState) return;
     if (isAnsweringAloud) {
       stopSpeech();
       setIsAnsweringAloud(false);
@@ -210,22 +218,17 @@ export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionP
 
     setIsAnsweringAloud(true);
     setVoiceNotice('');
-    speakText(answer, {
+    speakText(displayState.spokenText, {
       rate: 1.0,
       lang: speechLanguage,
       onVoiceFallback: (msg) => setVoiceNotice(msg),
       onEnd: () => setIsAnsweringAloud(false),
       onError: () => setIsAnsweringAloud(false),
     });
-    announcePolite('Reading answer aloud.');
+    announcePolite(displayState.ariaAnnouncement);
   };
 
-  const sampleQuestions = [
-    'Summarize the core concepts in this section.',
-    'Explain the primary sequence of steps in this flowchart.',
-    'What do the axes and trends represent in this chart?',
-    'What is the practical meaning of this formula?',
-  ];
+  const sampleQuestions = generateSampleQuestions(blocks, currentPage);
 
   const avatarState: AvatarState = isAnsweringAloud
     ? 'speaking'
@@ -450,7 +453,7 @@ export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionP
             </button>
           </div>
 
-          {answer && (
+          {answerResponse && (
             <button
               type="button"
               onClick={handleReadAnswerAloud}
@@ -468,26 +471,39 @@ export function VoiceQuestionPanel({ documentId, documentTitle }: VoiceQuestionP
         </div>
       </form>
 
-      {/* Grounded Answer Display */}
-      {answer && (
+      {/* Grounded / Refusal Answer Display */}
+      {answerResponse && displayState && (
         <div
           role="region"
-          aria-label="Tutor Answer"
-          className="p-5 sm:p-6 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-3"
+          aria-live="polite"
+          aria-label={displayState.isVerified ? 'Verified Answer' : displayState.badgeLabel}
+          className={`p-5 sm:p-6 rounded-2xl border space-y-3 ${
+            displayState.isVerified
+              ? 'bg-blue-50/70 border-blue-200'
+              : 'bg-slate-50 border-slate-200'
+          }`}
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-bold text-blue-800">
-              <Sparkles className="h-4 w-4 text-blue-600" aria-hidden="true" />
-              <span>Verified Answer</span>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div
+              className={`flex items-center gap-2 text-xs font-bold ${
+                displayState.isVerified ? 'text-blue-800' : 'text-slate-700'
+              }`}
+            >
+              {displayState.isVerified ? (
+                <Sparkles className="h-4 w-4 text-blue-600" aria-hidden="true" />
+              ) : (
+                <HelpCircle className="h-4 w-4 text-slate-500" aria-hidden="true" />
+              )}
+              <span>{displayState.badgeLabel}</span>
             </div>
-            {relevantPages.length > 0 && (
+            {displayState.isVerified && displayState.pageNumbers.length > 0 && (
               <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 font-bold">
-                Found on Page {relevantPages.join(', ')}
+                Found on Page {displayState.pageNumbers.join(', ')}
               </span>
             )}
           </div>
           <p className="text-sm sm:text-base text-slate-800 leading-relaxed font-medium">
-            {answer}
+            {answerResponse.answer}
           </p>
         </div>
       )}

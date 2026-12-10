@@ -21,7 +21,9 @@ class TestRenderHardening(unittest.TestCase):
         res = health_check()
         self.assertEqual(res["status"], "ok")
         self.assertEqual(res["service"], "Netrasaathi API")
+        self.assertIn(res["db_type"], ("sqlite", "postgres"))
         self.assertIn(res["database_backend"], ("sqlite", "postgresql"))
+        self.assertIsInstance(res["openai_configured"], bool)
         self.assertIn("commit", res)
 
     def test_root_endpoint_returns_expected_metadata(self):

@@ -25,7 +25,7 @@ from backend.app.services.languages import normalize_language_code, validate_exp
 from backend.app.services.pipeline import process_document_background
 from backend.app.services.reader import process_document_pages
 from backend.app.services.vision import VisionService
-from backend.app.services.qa import QAService
+from backend.app.services.qa import NO_PROCESSED_CONTENT_MSG, QAService
 from backend.app.services.storage import (
     sanitize_filename,
     save_original_file,
@@ -500,10 +500,26 @@ def ask_question(
     if not user_q:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Question cannot be empty")
 
-    # Call Grounded Q&A Service
-    answer, relevant_pages = QAService.answer_question(document=doc, question=user_q, db=db)
+    # If DB row exists without any blocks, pages, OCR text, or files, report explicitly
+    has_pages = bool(doc.pages)
+    has_text_content = any(
+        (p.ocr_text and p.ocr_text.strip())
+        or any(b.explanation_text and b.explanation_text.strip() for b in (p.blocks or []))
+        for p in (doc.pages or [])
+    )
+    has_source_file = bool(doc.file_path and Path(doc.file_path).exists())
+    if not has_pages or (not has_text_content and not has_source_file):
+        qa_result = None
+    else:
+        qa_result = QAService.ask_question_detailed(
+            document=doc,
+            question=user_q,
+            db=db,
+            page_number=query.page_number,
+            block_index=query.block_index,
+        )
 
-    # Audit log (action only, never log question text)
+    # Audit log (action only, never log question or answer text)
     audit = AuditLog(
         user_id=current_user.id,
         action="ask",
@@ -512,9 +528,22 @@ def ask_question(
     db.add(audit)
     db.commit()
 
+    if qa_result is None:
+        return AskQuestionResponse(
+            question=user_q,
+            answer=NO_PROCESSED_CONTENT_MSG,
+            grounded=False,
+            citations=[],
+            reason="no_processed_content",
+            relevant_pages=[],
+        )
+
     return AskQuestionResponse(
         question=user_q,
-        answer=answer,
-        relevant_pages=relevant_pages
+        answer=qa_result.answer,
+        grounded=qa_result.grounded,
+        citations=qa_result.citations,
+        reason=qa_result.reason,
+        relevant_pages=qa_result.relevant_pages,
     )
 

@@ -17,6 +17,7 @@ def _resolve_env_path() -> Path:
 ENV_PATH = _resolve_env_path()
 
 try:
+    from pydantic import AliasChoices, Field
     from pydantic_settings import BaseSettings, SettingsConfigDict
 
     class Settings(BaseSettings):
@@ -41,8 +42,14 @@ try:
         OPENAI_TTS_VOICE: str = "nova"
 
         # Upload & Storage constraints
-        UPLOAD_DIR: str = "uploads"
-        MAX_FILE_SIZE_MB: int = 10
+        UPLOAD_DIR: str = Field(
+            default="uploads",
+            validation_alias=AliasChoices("STORAGE_PATH", "UPLOAD_DIR"),
+        )
+        MAX_FILE_SIZE_MB: int = Field(
+            default=10,
+            validation_alias=AliasChoices("MAX_UPLOAD_SIZE_MB", "MAX_FILE_SIZE_MB"),
+        )
         MAX_PAGES: int = 30
         MAX_IMAGE_DIM: int = 1200
         ALLOWED_EXTENSIONS: str = "pdf,jpg,jpeg,png"
@@ -52,18 +59,32 @@ try:
         OCR_LANGUAGES: str = "eng+hin+ben+tam+tel+mar+mal"
 
         # CORS configuration
-        CORS_ORIGINS: str = "https://netrasaathi-app.vercel.app,http://localhost:3000"
+        CORS_ORIGINS: str = Field(
+            default="https://netrasaathi-app.vercel.app,http://localhost:3000",
+            validation_alias=AliasChoices("CORS_ORIGINS", "CORS_ALLOWED_ORIGINS"),
+        )
 
         # Read .env file from project root if it exists
         model_config = SettingsConfigDict(
             env_file=str(ENV_PATH),
             env_file_encoding="utf-8",
-            extra="ignore"
+            extra="ignore",
+            populate_by_name=True,
         )
 
         def get_allowed_extensions_list(self) -> list[str]:
             """Returns allowed file extensions as a lower-case list."""
             return [ext.strip().lower() for ext in self.ALLOWED_EXTENSIONS.split(",") if ext.strip()]
+
+        @property
+        def STORAGE_PATH(self) -> str:
+            """Alias for UPLOAD_DIR storage location."""
+            return self.UPLOAD_DIR
+
+        @property
+        def MAX_UPLOAD_SIZE_MB(self) -> int:
+            """Alias for MAX_FILE_SIZE_MB upload limit."""
+            return self.MAX_FILE_SIZE_MB
 
         @property
         def max_file_size_bytes(self) -> int:
@@ -94,8 +115,8 @@ except ImportError:
         OPENAI_TTS_MODEL: str = os.getenv("OPENAI_TTS_MODEL", "tts-1")
         OPENAI_TTS_VOICE: str = os.getenv("OPENAI_TTS_VOICE", "nova")
 
-        UPLOAD_DIR: str = os.getenv("UPLOAD_DIR", "uploads")
-        MAX_FILE_SIZE_MB: int = int(os.getenv("MAX_FILE_SIZE_MB", "10"))
+        UPLOAD_DIR: str = os.getenv("STORAGE_PATH") or os.getenv("UPLOAD_DIR", "uploads")
+        MAX_FILE_SIZE_MB: int = int(os.getenv("MAX_UPLOAD_SIZE_MB") or os.getenv("MAX_FILE_SIZE_MB") or "10")
         MAX_PAGES: int = int(os.getenv("MAX_PAGES", "30"))
         MAX_IMAGE_DIM: int = int(os.getenv("MAX_IMAGE_DIM", "1200"))
         ALLOWED_EXTENSIONS: str = os.getenv("ALLOWED_EXTENSIONS", "pdf,jpg,jpeg,png")
@@ -104,12 +125,22 @@ except ImportError:
         OCR_LANGUAGES: str = os.getenv("OCR_LANGUAGES", "eng+hin+ben+tam+tel+mar+mal")
         CORS_ORIGINS: str = os.getenv(
             "CORS_ORIGINS",
-            "https://netrasaathi-app.vercel.app,http://localhost:3000",
+            os.getenv("CORS_ALLOWED_ORIGINS", "https://netrasaathi-app.vercel.app,http://localhost:3000"),
         )
 
         def get_allowed_extensions_list(self) -> list[str]:
             """Returns allowed file extensions as a lower-case list."""
             return [ext.strip().lower() for ext in self.ALLOWED_EXTENSIONS.split(",") if ext.strip()]
+
+        @property
+        def STORAGE_PATH(self) -> str:
+            """Alias for UPLOAD_DIR storage location."""
+            return self.UPLOAD_DIR
+
+        @property
+        def MAX_UPLOAD_SIZE_MB(self) -> int:
+            """Alias for MAX_FILE_SIZE_MB upload limit."""
+            return self.MAX_FILE_SIZE_MB
 
         @property
         def max_file_size_bytes(self) -> int:

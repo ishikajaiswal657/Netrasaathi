@@ -12,8 +12,10 @@ import { parseVoiceCommand, splitIntoSentences, detectScript } from '../lib/spee
 import { shouldShowDemoBanner } from '../components/ui/DemoBanner';
 import { getLocalizedBlock } from '../lib/multilingual';
 import { validatePasswordStrength } from '../lib/password';
-import { ExplanationBlock } from '../lib/types';
+import { formatAnswerDisplayState, generateSampleQuestions } from '../lib/qaHelpers';
+import { AskQuestionResponse, ExplanationBlock } from '../lib/types';
 import {
+  answerDemoQuestion,
   MOCK_STUDENT_USER,
   MOCK_ADMIN_USER,
   MOCK_DOCUMENTS,
@@ -394,5 +396,112 @@ describe('Phase 11: Strong Password Policy Validation', () => {
     assert.equal(res.score, 5);
     assert.equal(res.strengthLabel, 'Strong');
     assert.equal(res.errorMessage, null);
+  });
+});
+
+describe('Phase 12: Grounded Q&A Badges, Refusal UI State, Dynamic Chips & Demo Q&A', () => {
+  it('shows Verified Answer badge and page chip ONLY when grounded=true and citations is non-empty', () => {
+    const verifiedRes: AskQuestionResponse = {
+      question: 'Summarize this page',
+      answer: 'Page 1 explains photosynthesis.',
+      grounded: true,
+      citations: [{ page: 1, block_index: 1 }],
+      reason: 'intent_summary',
+      relevant_pages: [1],
+    };
+    const state = formatAnswerDisplayState(verifiedRes);
+    assert.equal(state.isVerified, true);
+    assert.equal(state.badgeLabel, 'Verified Answer');
+    assert.deepEqual(state.pageNumbers, [1]);
+    assert.ok(state.spokenText.includes('Found on Page 1'));
+    assert.ok(state.ariaAnnouncement.startsWith('Verified Answer:'));
+
+    // Missing citations even if grounded were true -> never shows Verified Answer or page chip
+    const uncitedRes: AskQuestionResponse = {
+      ...verifiedRes,
+      citations: [],
+    };
+    const uncitedState = formatAnswerDisplayState(uncitedRes);
+    assert.equal(uncitedState.isVerified, false);
+    assert.deepEqual(uncitedState.pageNumbers, []);
+  });
+
+  it('shows neutral refusal label with no page chip when grounded=false', () => {
+    const refusalRes: AskQuestionResponse = {
+      question: 'Capital of France?',
+      answer: 'I cannot find that in your document.',
+      grounded: false,
+      citations: [],
+      reason: 'not_found_in_document',
+      relevant_pages: [],
+    };
+    const state = formatAnswerDisplayState(refusalRes);
+    assert.equal(state.isVerified, false);
+    assert.equal(state.badgeLabel, 'Not found in your document');
+    assert.deepEqual(state.pageNumbers, []);
+    assert.equal(state.spokenText, refusalRes.answer);
+    assert.ok(state.ariaAnnouncement.startsWith('Not found in your document:'));
+  });
+
+  it('generates sample question chips dynamically from active page blocks and block types', () => {
+    const textOnlyBlocks: ExplanationBlock[] = [
+      {
+        id: 1,
+        order_index: 1,
+        block_type: 'text',
+        title: 'Photosynthesis Overview',
+        explanation_text: 'Plants convert sunlight into chemical energy.',
+      },
+    ];
+    const textChips = generateSampleQuestions(textOnlyBlocks, 1);
+    assert.ok(textChips.some((q) => q.includes('Summarize')));
+    assert.ok(textChips.some((q) => q.includes('Photosynthesis Overview')));
+    assert.equal(
+      textChips.some((q) => q.includes('flowchart') || q.includes('chart') || q.includes('formula')),
+      false
+    );
+
+    const mixedBlocks: ExplanationBlock[] = [
+      ...textOnlyBlocks,
+      {
+        id: 2,
+        order_index: 2,
+        block_type: 'flowchart',
+        title: 'Electron Transport Flow',
+        explanation_text: 'Electrons move across photosystems.',
+      },
+      {
+        id: 3,
+        order_index: 3,
+        block_type: 'formula',
+        title: 'Glucose Equation',
+        explanation_text: '6CO2 + 6H2O -> C6H12O6 + 6O2',
+      },
+    ];
+    const mixedChips = generateSampleQuestions(mixedBlocks, 2);
+    assert.ok(mixedChips.some((q) => q.includes('flowchart')));
+    assert.ok(mixedChips.some((q) => q.includes('formula')));
+    assert.equal(
+      mixedChips.some((q) => q.includes('axes and trends')),
+      false
+    );
+  });
+
+  it('demo Q&A matches grounded response shape and refuses off-topic or missing-content questions', () => {
+    const summary = answerDemoQuestion('doc-101', 'Summarize the core concept in this section', {
+      page_number: 1,
+      block_index: 1,
+    });
+    assert.equal(summary.grounded, true);
+    assert.ok(summary.citations.length > 0);
+
+    const offTopic = answerDemoQuestion('doc-101', 'Who won the world cup in 1998?');
+    assert.equal(offTopic.grounded, false);
+    assert.deepEqual(offTopic.citations, []);
+    assert.equal(offTopic.answer, 'I cannot find that in your document.');
+
+    const emptyDoc = answerDemoQuestion('doc-104', 'Summarize this page');
+    assert.equal(emptyDoc.grounded, false);
+    assert.equal(emptyDoc.reason, 'no_processed_content');
   });
 });

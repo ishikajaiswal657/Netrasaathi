@@ -20,6 +20,7 @@ import {
   AdminStatsResponse,
 } from './types';
 import {
+  answerDemoQuestion,
   MOCK_STUDENT_USER,
   MOCK_ADMIN_USER,
   MOCK_DOCUMENTS,
@@ -316,7 +317,11 @@ const mockAdapter = {
     };
   },
 
-  async askQuestion(documentId: string | number, question: string): Promise<AskQuestionResponse> {
+  async askQuestion(
+    documentId: string | number,
+    question: string,
+    context?: { page_number?: number; block_index?: number }
+  ): Promise<AskQuestionResponse> {
     await new Promise((r) => setTimeout(r, 600));
     inMemoryAuditLogs.unshift({
       id: Date.now(),
@@ -328,28 +333,7 @@ const mockAdapter = {
       created_at: new Date().toISOString(),
     });
 
-    const lowerQ = question.toLowerCase();
-    let answer = `Based on your uploaded material for this document, here is the answer in plain English: `;
-
-    if (lowerQ.includes('osi') || lowerQ.includes('layer')) {
-      answer +=
-        'The OSI reference model consists of seven layers. At the highest level is the Application layer, and at the bottom is the Physical wire layer. Data moves downwards through each layer during transmission and upwards when received.';
-    } else if (lowerQ.includes('handshake') || lowerQ.includes('tcp')) {
-      answer +=
-        'The TCP three-way handshake uses three messages: SYN to start, SYN-ACK to reply and acknowledge, and ACK to finalize the connection before data flows.';
-    } else if (lowerQ.includes('loss') || lowerQ.includes('speed') || lowerQ.includes('throughput')) {
-      answer +=
-        'According to the graph, TCP throughput reaches its peak of 98 Megabits at zero loss, but drops sharply down to 35 Megabits when packet loss reaches just two percent.';
-    } else {
-      answer +=
-        `This material explains the concepts step by step. Regarding "${question}", the document shows that structured protocols ensure reliable communication between computers without losing packets.`;
-    }
-
-    return {
-      question,
-      answer,
-      relevant_pages: [1, 2],
-    };
+    return answerDemoQuestion(documentId, question, context);
   },
 
   async getAuditLogs(action?: string): Promise<AuditLogItem[]> {
@@ -606,16 +590,21 @@ export const api = {
   async askQuestion(
     documentId: string | number,
     question: string,
-    token?: string | null
+    token?: string | null,
+    context?: { page_number?: number; block_index?: number }
   ): Promise<AskQuestionResponse> {
     if (isMockModeActive()) {
-      return mockAdapter.askQuestion(documentId, question);
+      return mockAdapter.askQuestion(documentId, question, context);
     }
     return request<AskQuestionResponse>(
       `/documents/${documentId}/ask`,
       {
         method: 'POST',
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({
+          question,
+          page_number: context?.page_number,
+          block_index: context?.block_index,
+        }),
       },
       token
     );

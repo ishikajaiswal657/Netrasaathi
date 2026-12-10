@@ -96,15 +96,26 @@ class ProcessDocumentResponse(BaseModel):
     page_count: int
 
 
+class CitationItem(BaseModel):
+    """Citation pointing to a grounded page and optional block index."""
+    page: int
+    block_index: int | None = None
+
+
 class AskQuestionRequest(BaseModel):
     """Student query about a specific uploaded study material."""
     question: str
+    page_number: int | None = None
+    block_index: int | None = None
 
 
 class AskQuestionResponse(BaseModel):
-    """Plain-English answer derived from document content."""
+    """Plain-English answer derived strictly from document content."""
     question: str
     answer: str
+    grounded: bool = False
+    citations: list[CitationItem] = []
+    reason: str = ""
     relevant_pages: list[int] = []
 
 
