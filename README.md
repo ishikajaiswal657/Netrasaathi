@@ -8,9 +8,9 @@ Netrasaathi is an accessible, voice-first web platform engineered for visually, 
 ## Core Capabilities & Architectural Pillars
 
 1. **Accessibility & Usability**:
-   * Obsidian high-contrast dark theme providing compliant visual contrast ratios for readability.
+   * High-contrast accessible educational layout with a crisp vector emblem (`Logo.tsx` and `/icon.svg`), interactive 3D Voice Tutor (`VoiceAvatar3D`), and non-color-only status indicators.
    * Full keyboard navigation without mouse: `Space` (Play/Pause), `N` (Next Card), `P` (Previous Card), `R` (Repeat), `M` (Stop), `C` (Voice Commands), `V` (Direct Voice Ask), `H` (Voice Guide).
-   * Skip-to-content bypass link for screen readers, ARIA live regions for audio feedback, and visual frequency waveform meters for deaf or hard-of-hearing students.
+   * Skip-to-content bypass link for screen readers, ARIA live regions matching displayed UI and speech output, and visual frequency waveform meters for deaf or hard-of-hearing students.
 
 2. **Privacy Layer (FR16 & PRD)**:
    * Automatic redaction of sensitive Indian and global PII (Aadhaar numbers, PAN cards, phone numbers, email addresses) using Microsoft Presidio and spaCy NLP before external AI processing.
@@ -18,15 +18,14 @@ Netrasaathi is an accessible, voice-first web platform engineered for visually, 
    * Solid opaque black burn-in image redaction on 200 DPI page scans.
    * Audit trail records timestamps and actions only, strictly omitting raw document text or student question transcripts.
 
-3. **Multi-Modal Visual Understanding (OpenAI Vision AI)**:
-   * Extraction and classification of 6 block types: `diagram`, `flowchart`, `graph`, `table`, `formula`, and `text`.
-   * Temperature bounded at 0.1 for high factual accuracy.
-   * Clear error handling and fallback to raw extracted OCR text when external AI services are offline.
+3. **Multi-Modal Visual Understanding (Two-Stage OpenAI Vision AI)**:
+   * **Stage A (once per page):** Extracts language-neutral structured content (`diagram`, `flowchart`, `graph`, `table`, `formula`, `text`, key terms) into `pages.stage_a_json`.
+   * **Stage B (per language and detail level):** Generates `short`, `standard`, or `detailed` pedagogical blocks with localized `extra_help_text` disclaimers, cached in `page_explanations`, with per-block Unicode script validation and single-block JSON translation repair fallback.
+   * Clear error handling and automatic fallback to raw extracted 200 DPI OCR text when external AI services or page images are unavailable.
 
 4. **Spoken Audio Reader & Multilingual Support**:
-   * Client-side Web Speech synthesis supporting the 7 official languages: English (India), Hindi, Bengali, Tamil, Telugu, Marathi, and Malayalam.
-   * Low-latency sentence chunking: sentences are spoken incrementally, starting audio in under 50ms rather than buffering entire paragraphs.
-   * Script-aware voice selection: automatically routes English text to Indian English (`en-IN`) even if the student's interface is set to Hindi, avoiding phonetic distortion.
+   * Strictly supports the **7 approved Indian languages**: English (India) `en-IN`, Hindi `hi-IN`, Bengali `bn-IN`, Tamil `ta-IN`, Telugu `te-IN`, Marathi `mr-IN`, and Malayalam `ml-IN`.
+   * Client-side Web Speech synthesis with `voiceschanged` awaiting, low-latency sentence chunking, script-aware voice selection, and automatic fallback to backend neural TTS (`/api/v1/audio/tts` using `gpt-4o-mini-tts` with native pronunciation instructions for regional Indian scripts).
    * Real-time word-boundary tracking with synchronized highlighted captions for deaf and hard-of-hearing learners.
 
 5. **Speech-to-Text & Hands-Free Voice Commands**:
@@ -46,9 +45,9 @@ Netrasaathi is an accessible, voice-first web platform engineered for visually, 
 
 7. **Production Cloud Resilience (Render & Vercel)**:
    * Background asynchronous processing pipeline: uploads return immediately (`uploaded`), while pages are parsed, redacted, and analyzed sequentially in the background.
-   * Database URL normalization: automatically translates `postgres://` to `postgresql://` for modern SQLAlchemy drivers.
-   * Ephemeral disk resilience: if a container restart removes temporary scans, the API serves persistent text blocks and structured cards without crashing.
-   * Free Render disks reset on restart. Connect a managed PostgreSQL database (such as **Neon** or **Supabase** free tier) to Render's `DATABASE_URL` (e.g., `postgresql://USER:PASSWORD@HOST/DBNAME?sslmode=require`) so user accounts (stored as salted bcrypt password hashes) and study metadata persist permanently across restarts. Use a persistent disk or cloud storage for uploaded page scans.
+   * Resilient PostgreSQL connectivity: normalizes `postgres://` and `postgresql+psycopg://` to `postgresql://`, enforces `sslmode=require` on Neon/Supabase, resolves IPv4 `hostaddr` for Render containers without outbound IPv6, and uses connection pooling (`pool_pre_ping`, `pool_recycle`, `pool_size=5`).
+   * Ephemeral disk resilience: if a container restart removes temporary scans, the API serves persistent text blocks and structured cards without crashing, and `/ask` clearly reports unprocessed documents when no blocks or OCR text exist.
+   * Free Render disks reset on restart. Connect a managed PostgreSQL database (such as **Neon** or **Supabase** free tier) to Render's `DATABASE_URL` so user accounts (stored as salted `bcrypt` hashes) and study metadata persist permanently across restarts. Attach a Persistent Disk at `STORAGE_PATH` if you want uploaded page images to survive restarts as well.
    * Concurrency locks and explicit garbage collection (`gc.collect()`) to operate stably within a 512 MB RAM limit.
 
 ---
@@ -60,11 +59,11 @@ Netrasaathi/
 |-- backend/
 |   |-- alembic/             (Database migration scripts and version history)
 |   |-- app/
-|   |   |-- models/          (User, Document, Page, Block, AuditLog)
-|   |   |-- routers/         (auth, documents, admin)
+|   |   |-- models/          (User, Document, Page, Block, PageExplanation, AuditLog)
+|   |   |-- routers/         (auth, documents, admin, audio)
 |   |   |-- schemas/         (Pydantic validation schemas)
-|   |   |-- security/        (JWT tokens, bcrypt password hashing, RBAC dependencies)
-|   |   |-- services/        (reader, storage, privacy, vision, qa, pipeline)
+|   |   |-- security/        (JWT tokens, bcrypt + strong password policy, RBAC dependencies)
+|   |   |-- services/        (languages, reader, storage, privacy, vision, qa, pipeline)
 |   |   |-- config.py        (Pydantic settings with .env validation)
 |   |   |-- database.py      (SQLAlchemy engine, connection pool, and migrations)
 |   |   `-- main.py          (FastAPI entrypoint with CORS and route mounting)
@@ -75,7 +74,7 @@ Netrasaathi/
 |   |-- src/
 |   |   |-- app/             (Next.js App Router: landing, dashboard, reader, upload, admin, auth)
 |   |   |-- components/      (accessibility, player, reader, ui, voice)
-|   |   |-- lib/             (api client, auth, types, utils, speech engine, qaHelpers, mock data)
+|   |   |-- lib/             (api client, auth, languages, multilingual, password, qaHelpers, speech, types, utils, mock data)
 |   |   `-- tests/           (35 automated client and accessibility unit tests)
 |   |-- package.json
 |   `-- tsconfig.json
@@ -196,8 +195,9 @@ npm run build --prefix frontend
 
 ## Security Compliance & Privacy Invariants
 
+* **Strong Password Policy & Bcrypt Storage**: Signups enforce at least 8 characters including uppercase, lowercase, digit, and special character on both backend (`UserCreate`) and frontend (`validatePasswordStrength`) with accessible live checklists, stored strictly as salted `bcrypt` password hashes (`rounds=12`).
 * **Multi-Tenant Isolation**: Every database query on `/documents` strictly filters by the authenticated `user_id`. Students can never view, download, or query another student's courseware.
 * **Production Secret Key Enforcement**: On startup in production mode, the server rejects default development secret keys to protect against JWT forgery.
-* **Privacy-Preserving Audit Trails**: Audit tables store `id`, `user_id`, `action`, `document_id`, `ip_address`, and `created_at`. No raw document text, OCR transcript, or student question string is ever logged.
+* **Privacy-Preserving Audit Trails**: Audit tables store `id`, `user_id`, `action`, `document_id`, `ip_address`, and `created_at`. No raw document text, OCR transcript, student question, or AI answer string is ever logged.
 * **PII Defense-in-Depth**: Indian national IDs (Aadhaar, PAN), phone numbers, and emails are identified using Microsoft Presidio and permanently redacted on disk with solid opaque black Pillow rectangles prior to multi-modal analysis.
-* **Groundedness Guardrails**: Answers come only from your uploaded material. Document Q&A queries are ranked via TF-IDF cosine similarity against document pages. Questions exceeding the out-of-scope similarity threshold are rejected with an honest statement (*"I cannot find that information in your uploaded document."*) rather than making up facts.
+* **Groundedness Guardrails**: Answers come only from your uploaded material. Pre-TF-IDF intent handling resolves navigation, summary, and visual-type requests strictly from stored blocks, while ordinary content queries use `TfidfVectorizer(stop_words="english", ngram_range=(1, 2))` (`top_k=3`, `0.04` cosine threshold). Out-of-scope questions are refused with `"I cannot find that in your document."`, `grounded=false`, and no page citation chips.
