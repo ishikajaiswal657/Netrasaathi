@@ -4,7 +4,14 @@
  * Contains realistic study materials with diagrams, flowcharts, tables, graphs, and formulas.
  */
 
-import { DocumentItem, ExplanationBlock, AuditLogItem, User } from './types';
+import {
+  AskQuestionResponse,
+  AuditLogItem,
+  CitationItem,
+  DocumentItem,
+  ExplanationBlock,
+  User,
+} from './types';
 
 export const MOCK_STUDENT_USER: User = {
   id: 1,
@@ -193,3 +200,245 @@ export const MOCK_AUDIT_LOGS: AuditLogItem[] = [
     created_at: '2026-10-29T09:30:00Z',
   },
 ];
+
+/**
+ * Offline demo Q&A resolver mirroring backend QAService intent + groundedness rules.
+ */
+export function answerDemoQuestion(
+  documentId: string | number,
+  question: string,
+  context?: { page_number?: number; block_index?: number }
+): AskQuestionResponse {
+  const cleanQ = question.trim();
+  const docPages = MOCK_PAGE_BLOCKS[String(documentId)];
+
+  if (!docPages || Object.keys(docPages).length === 0) {
+    return {
+      question: cleanQ,
+      answer: 'This document has no processed content yet. Please re-process or re-upload it.',
+      grounded: false,
+      citations: [],
+      reason: 'no_processed_content',
+      relevant_pages: [],
+    };
+  }
+
+  const allPages = Object.keys(docPages)
+    .map((k) => Number(k))
+    .sort((a, b) => a - b);
+  const defaultPage =
+    context?.page_number && docPages[context.page_number] ? context.page_number : allPages[0];
+  const lowerQ = cleanQ.toLowerCase();
+
+  const pageMatch = lowerQ.match(/\bpage\s*(?:#|no\.?\s*)?(\d+)\b/);
+  const explicitPage = pageMatch ? Number(pageMatch[1]) : undefined;
+  const blockMatch = lowerQ.match(/\bblock\s*(?:#|no\.?\s*)?(\d+)\b/);
+  const explicitBlock = blockMatch ? Number(blockMatch[1]) : undefined;
+
+  const buildCitations = (items: Array<{ page: number; block: ExplanationBlock }>): CitationItem[] => {
+    const seen = new Set<string>();
+    const citations: CitationItem[] = [];
+    for (const item of items) {
+      const key = `${item.page}:${item.block.order_index}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        citations.push({ page: item.page, block_index: item.block.order_index });
+      }
+    }
+    return citations;
+  };
+
+  if (explicitBlock !== undefined) {
+    const targetPage = explicitPage ?? defaultPage;
+    const pageBlocks = docPages[targetPage];
+    if (!pageBlocks) {
+      return {
+        question: cleanQ,
+        answer: `Page ${targetPage} was not found in this document. This document has ${allPages.length} pages.`,
+        grounded: false,
+        citations: [],
+        reason: 'page_not_found',
+        relevant_pages: [],
+      };
+    }
+    const found = pageBlocks.find((b) => b.order_index === explicitBlock);
+    if (!found) {
+      return {
+        question: cleanQ,
+        answer: `Block ${explicitBlock} does not exist on Page ${targetPage}. This page has only ${pageBlocks.length} ${pageBlocks.length === 1 ? 'block' : 'blocks'}.`,
+        grounded: false,
+        citations: [],
+        reason: 'block_not_found',
+        relevant_pages: [],
+      };
+    }
+    return {
+      question: cleanQ,
+      answer: `According to Page ${targetPage}, Block ${found.order_index} (${found.title || found.block_type}): ${found.explanation_text}`,
+      grounded: true,
+      citations: [{ page: targetPage, block_index: found.order_index }],
+      reason: 'intent_block_navigation',
+      relevant_pages: [targetPage],
+    };
+  }
+
+  if (/\b(this block|current block|repeat this|say that again|read again)\b/.test(lowerQ) || ['again', 'repeat'].includes(lowerQ.replace(/[.?!]/g, ''))) {
+    const pageBlocks = docPages[defaultPage] || [];
+    const targetOrder = context?.block_index ?? pageBlocks[0]?.order_index ?? 1;
+    const found = pageBlocks.find((b) => b.order_index === targetOrder) || pageBlocks[0];
+    if (!found) {
+      return {
+        question: cleanQ,
+        answer: 'This document has no processed content yet. Please re-process or re-upload it.',
+        grounded: false,
+        citations: [],
+        reason: 'no_processed_content',
+        relevant_pages: [],
+      };
+    }
+    return {
+      question: cleanQ,
+      answer: `According to Page ${defaultPage}, Block ${found.order_index} (${found.title || found.block_type}): ${found.explanation_text}`,
+      grounded: true,
+      citations: [{ page: defaultPage, block_index: found.order_index }],
+      reason: 'intent_block_repeat',
+      relevant_pages: [defaultPage],
+    };
+  }
+
+  if (explicitPage !== undefined) {
+    const pageBlocks = docPages[explicitPage];
+    if (!pageBlocks) {
+      return {
+        question: cleanQ,
+        answer: `Page ${explicitPage} was not found in this document. This document has ${allPages.length} pages.`,
+        grounded: false,
+        citations: [],
+        reason: 'page_not_found',
+        relevant_pages: [],
+      };
+    }
+    const items = pageBlocks.map((b) => ({ page: explicitPage, block: b }));
+    return {
+      question: cleanQ,
+      answer: items.map((i) => `Page ${i.page}, Block ${i.block.order_index} (${i.block.title}): ${i.block.explanation_text.split('.')[0]}.`).join(' '),
+      grounded: true,
+      citations: buildCitations(items),
+      reason: 'intent_page_navigation',
+      relevant_pages: [explicitPage],
+    };
+  }
+
+  const allEntries: Array<{ page: number; block: ExplanationBlock }> = [];
+  for (const p of allPages) {
+    for (const b of docPages[p]) {
+      allEntries.push({ page: p, block: b });
+    }
+  }
+
+  const scopedEntries = context?.page_number && docPages[context.page_number]
+    ? docPages[context.page_number].map((b) => ({ page: context.page_number!, block: b }))
+    : allEntries;
+
+  const titleMatch = scopedEntries.find(
+    (entry) => entry.block.title && entry.block.title.length >= 4 && lowerQ.includes(entry.block.title.toLowerCase())
+  );
+  if (titleMatch) {
+    return {
+      question: cleanQ,
+      answer: `According to Page ${titleMatch.page}, Block ${titleMatch.block.order_index} (${titleMatch.block.title}): ${titleMatch.block.explanation_text}`,
+      grounded: true,
+      citations: [{ page: titleMatch.page, block_index: titleMatch.block.order_index }],
+      reason: 'intent_block_title',
+      relevant_pages: [titleMatch.page],
+    };
+  }
+
+  if (/\b(summari[sz]e|summary|overview|main idea|core concept|key points?)\b/.test(lowerQ)) {
+    const summaryItems = scopedEntries.slice(0, 4);
+    const citations = buildCitations(summaryItems);
+    return {
+      question: cleanQ,
+      answer: summaryItems
+        .map((i) => `Page ${i.page}, Block ${i.block.order_index} (${i.block.title}): ${i.block.explanation_text.split('.')[0]}.`)
+        .join(' '),
+      grounded: true,
+      citations,
+      reason: 'intent_summary',
+      relevant_pages: Array.from(new Set(citations.map((c) => c.page))),
+    };
+  }
+
+  const typeMap: Record<string, ExplanationBlock['block_type']> = {
+    flowchart: 'flowchart',
+    chart: 'graph',
+    graph: 'graph',
+    formula: 'formula',
+    diagram: 'diagram',
+    table: 'table',
+  };
+  for (const [kw, targetType] of Object.entries(typeMap)) {
+    if (new RegExp(`\\b${kw}s?\\b`).test(lowerQ)) {
+      const matched = scopedEntries.filter((e) => e.block.block_type === targetType);
+      const fallbackMatched = matched.length > 0 ? matched : allEntries.filter((e) => e.block.block_type === targetType);
+      if (fallbackMatched.length > 0) {
+        const first = fallbackMatched[0];
+        return {
+          question: cleanQ,
+          answer: `According to Page ${first.page}, Block ${first.block.order_index} (${first.block.title}): ${first.block.explanation_text}`,
+          grounded: true,
+          citations: [{ page: first.page, block_index: first.block.order_index }],
+          reason: `intent_type_${targetType}`,
+          relevant_pages: [first.page],
+        };
+      }
+      return {
+        question: cleanQ,
+        answer: `No ${kw} block was found on this page or in your document.`,
+        grounded: false,
+        citations: [],
+        reason: 'block_type_not_found',
+        relevant_pages: [],
+      };
+    }
+  }
+
+  const stopWords = new Set([
+    'who', 'what', 'when', 'where', 'why', 'how', 'the', 'and', 'for', 'are', 'was',
+    'were', 'can', 'did', 'does', 'won', 'with', 'this', 'that', 'from', 'your',
+    'about', 'into', 'explain', 'tell', 'mean', 'meaning', 'have', 'has', 'not',
+  ]);
+  const queryTerms = lowerQ
+    .split(/\W+/)
+    .filter((w) => w.length >= 3 && !stopWords.has(w));
+  let bestEntry: { page: number; block: ExplanationBlock; hits: number } | null = null;
+  for (const entry of allEntries) {
+    const haystackWords = new Set(
+      `${entry.block.title || ''} ${entry.block.explanation_text}`.toLowerCase().split(/\W+/)
+    );
+    const hits = queryTerms.filter((t) => haystackWords.has(t)).length;
+    if (hits > 0 && (!bestEntry || hits > bestEntry.hits)) {
+      bestEntry = { ...entry, hits };
+    }
+  }
+
+  if (bestEntry) {
+    return {
+      question: cleanQ,
+      answer: `According to Page ${bestEntry.page}, Block ${bestEntry.block.order_index} (${bestEntry.block.title}): ${bestEntry.block.explanation_text}`,
+      grounded: true,
+      citations: [{ page: bestEntry.page, block_index: bestEntry.block.order_index }],
+      reason: 'tfidf_retrieval',
+      relevant_pages: [bestEntry.page],
+    };
+  }
+
+  return {
+    question: cleanQ,
+    answer: 'I cannot find that in your document.',
+    grounded: false,
+    citations: [],
+    reason: 'not_found_in_document',
+    relevant_pages: [],
+  };
+}

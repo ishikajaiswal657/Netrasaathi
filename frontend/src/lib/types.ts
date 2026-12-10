@@ -107,13 +107,23 @@ export interface PageExplanationResponse {
   blocks: ExplanationBlock[];
 }
 
+export interface CitationItem {
+  page: number;
+  block_index: number | null;
+}
+
 export interface AskQuestionRequest {
   question: string;
+  page_number?: number;
+  block_index?: number;
 }
 
 export interface AskQuestionResponse {
   question: string;
   answer: string;
+  grounded: boolean;
+  citations: CitationItem[];
+  reason: string;
   relevant_pages?: number[];
 }
 

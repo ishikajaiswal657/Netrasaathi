@@ -169,33 +169,165 @@ class TestQAService(unittest.TestCase):
         self.assertIn("SYN", answer)
 
     def test_out_of_scope_question_returns_not_found(self):
-        """Questions on topics not present in the document must be gracefully rejected."""
-        answer, relevant_pages = QAService.answer_question(
+        """Questions on topics not present in the document must be gracefully rejected with grounded=False and no citations."""
+        res = QAService.ask_question_detailed(
             document=self.document,
             question="What is the capital city of Australia or France?",
             db=self.db,
         )
 
-        self.assertEqual(relevant_pages, [])
-        self.assertEqual(answer, "I cannot find that information in your uploaded document.")
+        self.assertFalse(res.grounded)
+        self.assertEqual(res.citations, [])
+        self.assertEqual(res.relevant_pages, [])
+        self.assertEqual(res.answer, "I cannot find that in your document.")
+
+    def test_summary_intent_returns_grounded_with_citation(self):
+        """'Summarize the core concept in this section' must return grounded=True with valid page/block citations."""
+        res = QAService.ask_question_detailed(
+            document=self.document,
+            question="Summarize the core concept in this section",
+            db=self.db,
+            page_number=1,
+            block_index=1,
+        )
+        self.assertTrue(res.grounded)
+        self.assertGreater(len(res.citations), 0)
+        self.assertEqual(res.citations[0].page, 1)
+        self.assertIn("Page 1", res.answer)
+
+    def test_explain_block_2_and_nonexistent_block(self):
+        """'Explain block 2 again' returns block 2 explanation with its page; nonexistent block gives specific error."""
+        multi_doc = Document(
+            user_id=self.user_a.id,
+            filename="multi_block.pdf",
+            file_path="mock_multi",
+            status="ready",
+            page_count=1,
+        )
+        self.db.add(multi_doc)
+        self.db.commit()
+        self.db.refresh(multi_doc)
+
+        p1 = Page(
+            document_id=multi_doc.id,
+            page_number=1,
+            image_path=str(self.test_path / "p1_multi.png"),
+            ocr_text="Light reactions and Calvin cycle.",
+            pii_items_found=0,
+        )
+        self.db.add(p1)
+        self.db.commit()
+        self.db.refresh(p1)
+
+        b1 = Block(
+            page_id=p1.id,
+            order_index=1,
+            block_type="text",
+            title="Light Reactions",
+            explanation_text="Chlorophyll absorbs sunlight to split water.",
+        )
+        b2 = Block(
+            page_id=p1.id,
+            order_index=2,
+            block_type="diagram",
+            title="Calvin Cycle Overview",
+            explanation_text="Carbon dioxide is converted into glucose using ATP and NADPH.",
+        )
+        self.db.add_all([b1, b2])
+        self.db.commit()
+        self.db.refresh(multi_doc)
+
+        res_ok = QAService.ask_question_detailed(
+            document=multi_doc,
+            question="Explain block 2 again",
+            db=self.db,
+            page_number=1,
+            block_index=1,
+        )
+        self.assertTrue(res_ok.grounded)
+        self.assertEqual(res_ok.citations[0].page, 1)
+        self.assertEqual(res_ok.citations[0].block_index, 2)
+        self.assertIn("glucose", res_ok.answer)
+
+        res_missing = QAService.ask_question_detailed(
+            document=multi_doc,
+            question="Explain block 5 again",
+            db=self.db,
+            page_number=1,
+            block_index=1,
+        )
+        self.assertFalse(res_missing.grounded)
+        self.assertEqual(res_missing.citations, [])
+        self.assertIn("Block 5", res_missing.answer)
+        self.assertIn("only 2 blocks", res_missing.answer)
+
+    def test_empty_corpus_returns_no_processed_content_message(self):
+        """Empty corpus or router ask on missing blocks/OCR must return the explicit re-process message."""
+        from backend.app.routers.documents import ask_question
+        from backend.app.schemas.document import AskQuestionRequest
+
+        empty_doc = Document(
+            user_id=self.user_a.id,
+            filename="wiped_doc.pdf",
+            file_path=str(self.test_path / "does_not_exist.pdf"),
+            status="ready",
+            page_count=1,
+        )
+        self.db.add(empty_doc)
+        self.db.commit()
+        self.db.refresh(empty_doc)
+
+        svc_res = QAService.ask_question_detailed(
+            document=empty_doc,
+            question="Summarize this page",
+            db=self.db,
+        )
+        self.assertFalse(svc_res.grounded)
+        self.assertEqual(svc_res.citations, [])
+        self.assertEqual(
+            svc_res.answer,
+            "This document has no processed content yet. Please re-process or re-upload it.",
+        )
+
+        route_res = ask_question(
+            document_id=empty_doc.id,
+            query=AskQuestionRequest(question="What is on page 1?", page_number=1, block_index=1),
+            db=self.db,
+            current_user=self.user_a,
+        )
+        self.assertFalse(route_res.grounded)
+        self.assertEqual(route_res.citations, [])
+        self.assertEqual(route_res.reason, "no_processed_content")
+        self.assertEqual(
+            route_res.answer,
+            "This document has no processed content yet. Please re-process or re-upload it.",
+        )
 
     def test_audit_log_privacy(self):
-        """Audit trail must record action 'ask' without saving the raw student question string (FR16)."""
-        audit = AuditLog(
-            user_id=self.user_a.id,
-            action="ask",
+        """Audit trail from ask endpoint must record action 'ask' without saving question or answer text (FR16)."""
+        from backend.app.routers.documents import ask_question
+        from backend.app.schemas.document import AskQuestionRequest
+
+        question_text = "What is the secret SYN step?"
+        res = ask_question(
             document_id=self.document.id,
+            query=AskQuestionRequest(question=question_text, page_number=2, block_index=1),
+            db=self.db,
+            current_user=self.user_a,
         )
-        self.db.add(audit)
-        self.db.commit()
+        self.assertTrue(res.grounded)
 
         saved_audit = self.db.query(AuditLog).filter(AuditLog.document_id == self.document.id).first()
         self.assertIsNotNone(saved_audit)
         self.assertEqual(saved_audit.action, "ask")
 
-        # Confirm model has no raw question content column
-        self.assertFalse(hasattr(saved_audit, "question_text"))
-        self.assertFalse(hasattr(saved_audit, "raw_content"))
+        # Confirm model has no raw question/answer content columns or stored values
+        columns = [c.name for c in AuditLog.__table__.columns]
+        self.assertNotIn("question_text", columns)
+        self.assertNotIn("answer_text", columns)
+        self.assertNotIn("raw_content", columns)
+        self.assertNotIn(question_text, str(saved_audit.__dict__))
+        self.assertNotIn(res.answer, str(saved_audit.__dict__))
 
 
 if __name__ == "__main__":

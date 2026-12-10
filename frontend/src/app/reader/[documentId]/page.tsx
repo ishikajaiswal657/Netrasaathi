@@ -1014,6 +1014,9 @@ function ReaderView() {
         <VoiceQuestionPanel
           documentId={documentId}
           documentTitle={documentId === 'doc-101' ? 'Computer Networks: OSI Model & Handshake' : documentId}
+          currentPage={currentPage}
+          activeBlockIndex={pageData?.blocks?.[currentBlockIndex]?.order_index ?? currentBlockIndex + 1}
+          blocks={pageData?.blocks ?? []}
         />
       </div>
 

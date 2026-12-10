@@ -40,8 +40,9 @@ Netrasaathi is an accessible, voice-first web platform engineered for visually, 
      * Assistance: *"help"*, *"madad"*, *"captions"*, *"language"*, *"bhasha"*
 
 6. **Grounded Q&A Engine**:
-   * Answers come only from your uploaded material using TF-IDF passage retrieval and cosine similarity ranking.
-   * Exact page number citations (*"According to Page 1..."*) with honest rejection (*"I cannot find that information in your uploaded document."*) for out-of-scope questions.
+   * Intent resolution runs before TF-IDF retrieval for summaries (*"Summarize the core concepts..."*), block/page navigation (*"Explain block 2 again"*), and type-scoped requests (*"Explain the flowchart"*), using only stored page/block context and citing exact page and block numbers.
+   * Ordinary content questions continue to use `TfidfVectorizer(stop_words="english", ngram_range=(1, 2))` with `top_k=3` and a strict `0.04` cosine similarity threshold.
+   * Explicit `{ answer, grounded, citations, reason }` responses ensure refusals and missing-content states are clearly labeled in the UI rather than marked `"Verified Answer"`.
 
 7. **Production Cloud Resilience (Render & Vercel)**:
    * Background asynchronous processing pipeline: uploads return immediately (`uploaded`), while pages are parsed, redacted, and analyzed sequentially in the background.
@@ -67,15 +68,15 @@ Netrasaathi/
 |   |   |-- config.py        (Pydantic settings with .env validation)
 |   |   |-- database.py      (SQLAlchemy engine, connection pool, and migrations)
 |   |   `-- main.py          (FastAPI entrypoint with CORS and route mounting)
-|   |-- tests/               (41+ automated backend unit tests)
+|   |-- tests/               (82 automated backend unit tests)
 |   |-- Dockerfile           (Hardened container build with curl healthcheck)
 |   `-- requirements.txt     (Python dependencies)
 |-- frontend/
 |   |-- src/
 |   |   |-- app/             (Next.js App Router: landing, dashboard, reader, upload, admin, auth)
 |   |   |-- components/      (accessibility, player, reader, ui, voice)
-|   |   |-- lib/             (api client, auth, types, utils, speech engine, mock data)
-|   |   `-- tests/           (25 automated client and accessibility unit tests)
+|   |   |-- lib/             (api client, auth, types, utils, speech engine, qaHelpers, mock data)
+|   |   `-- tests/           (35 automated client and accessibility unit tests)
 |   |-- package.json
 |   `-- tsconfig.json
 |-- Netrasaathi_PRD.md        (Product Requirements Document)
@@ -93,30 +94,26 @@ Netrasaathi/
 * Optional: Tesseract OCR (if local OCR is required). On Windows, install the extra Tesseract language data files (ben, tam, tel, mar, mal) and set TESSERACT_CMD.
 
 ### 1. Environment Configuration
-Create a `.env` file in the project root by copying `.env.example`:
+Create a `.env` file in the project root by copying `.env.example` (never commit `.env`):
 
-```bash
-cp .env.example .env
-```
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `ENVIRONMENT` | `development` | Runtime mode (`development` or `production`) |
+| `SECRET_KEY` | dev key | Strong random 32+ char hex key for JWT signing |
+| `DATABASE_URL` | `sqlite:///./netrasaathi.db` | PostgreSQL connection URL in production (`postgres://` auto-normalized to `postgresql://`) |
+| `STORAGE_PATH` | `uploads` | Directory path for uploaded documents and rendered page images (alias: `UPLOAD_DIR`) |
+| `OPENAI_API_KEY` | `""` | OpenAI key for Stage A/B Vision, grounded Q&A synthesis, and TTS |
+| `MODEL_NAME` | `gpt-4o-mini` | Default chat model used for grounded Q&A synthesis |
+| `MAX_UPLOAD_SIZE_MB` | `10` | Maximum upload file size in MB (alias: `MAX_FILE_SIZE_MB`) |
+| `CORS_ORIGINS` | `https://netrasaathi-app.vercel.app,http://localhost:3000` | Comma-separated list of allowed frontend origins |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` (dev) | Backend API base URL configured on Vercel for the Next.js frontend |
 
-Ensure the following variables are defined:
-```ini
-ENVIRONMENT=development
-SECRET_KEY=change-me-to-a-secure-random-32-byte-hex-string-for-production
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=1440
-DATABASE_URL=sqlite:///./netrasaathi.db
-UPLOAD_DIR=uploads
-OPENAI_API_KEY=your-openai-api-key-here
-MODEL_NAME=gpt-4o-mini
-OPENAI_VISION_MODEL=gpt-4o-mini
-TEXT_MODEL=gpt-4o-mini
-OPENAI_TTS_MODEL=tts-1
-MAX_FILE_SIZE_MB=10
-MAX_PAGES=30
-OCR_LANGUAGES=eng+hin+ben+tam+tel+mar+mal
-CORS_ORIGINS=https://netrasaathi-app.vercel.app,http://localhost:3000
-```
+### Deploying on Render
+1. Set `ENVIRONMENT=production`, `SECRET_KEY`, `OPENAI_API_KEY`, `MODEL_NAME=gpt-4o-mini`, and `MAX_UPLOAD_SIZE_MB=10` in Render -> **Environment**.
+2. Connect a persistent PostgreSQL database (Render Postgres, Neon, or Supabase) to `DATABASE_URL` so user accounts and extracted blocks persist across restarts.
+3. Attach a Render **Persistent Disk** mounted at `STORAGE_PATH` (e.g. `/var/data/uploads`). On free-tier instances without a persistent disk, uploaded image files are lost on container restart, and `/ask` reports missing unprocessed documents clearly instead of a generic refusal.
+4. Set `CORS_ORIGINS` to include your Vercel production URL (`https://netrasaathi-app.vercel.app`).
+5. Verify `/health` returns `status: "ok"`, `db_type: "postgres"`, and `openai_configured: true`.
 
 ### 2. Backend Setup & Run
 
@@ -152,24 +149,23 @@ The accessible web application will be available at: `http://localhost:3000`
 
 ## Running the Automated Test Suite
 
-### Backend Unit Tests (41+ Tests)
-Validates configuration, bcrypt hashing, JWT authentication, multi-tenant document isolation, PII redaction, Presidio Indian recognizers, Vision AI block structuring, TF-IDF grounded Q&A, Alembic migrations, database persistence, and production security hardening:
+### Backend Unit Tests (82 Tests)
+Validates configuration, bcrypt hashing, strong password validation, JWT authentication, multi-tenant document isolation, PII redaction, Presidio Indian recognizers, Vision AI block structuring, intent + TF-IDF grounded Q&A, Alembic migrations, database persistence, and production security hardening:
 
 ```powershell
-$env:PYTHONPATH="."
-.\.venv\Scripts\pytest backend/tests/test_config.py backend/tests/test_privacy.py backend/tests/test_qa.py backend/tests/test_vision.py backend/tests/test_hardening.py backend/tests/test_database.py backend/tests/test_security_audit.py -v
+.\.venv\Scripts\python.exe -m pytest backend/tests -v
 ```
 
-*Expected output*: `41 passed in ~35s ... OK`
+*Expected output*: `82 passed`
 
-### Frontend Unit Tests (25 Tests)
-Validates formatting utilities, screen-reader ARIA labels, zero-latency sentence chunking, script-aware voice selection, multi-lingual voice commands, audit log privacy verification, contrast ratio calculation, and production UI guards:
+### Frontend Unit Tests (35 Tests)
+Validates formatting utilities, screen-reader ARIA labels, zero-latency sentence chunking, script-aware voice selection, multi-lingual voice commands, password strength validation, Q&A badge/citation guards, dynamic sample chips, audit log privacy verification, contrast ratio calculation, and production UI guards:
 
 ```powershell
 npm test --prefix frontend
 ```
 
-*Expected output*: `25 tests, 8 suites, 25 pass, 0 fail`
+*Expected output*: `35 tests, 11 suites, 35 pass, 0 fail`
 
 ### Production Build Verification
 Verifies TypeScript type safety, static page generation, and webpack asset bundling:
@@ -178,7 +174,7 @@ Verifies TypeScript type safety, static page generation, and webpack asset bundl
 npm run build --prefix frontend
 ```
 
-*Expected output*: `Compiled successfully, Finished TypeScript, Generating static pages (9/9) ... Done`
+*Expected output*: `Compiled successfully, Finished TypeScript, Generating static pages (10/10)`
 
 ---
 

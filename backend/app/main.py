@@ -90,7 +90,13 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logger.warning(f"Could not run startup job cleanup: {exc}")
 
-    # 4. Check OpenAI API credentials without logging keys
+    # 4. Log storage & database dialect (never log connection URL or keys)
+    db_backend = get_active_database_backend()
+    db_type = "postgres" if db_backend.startswith("postgres") else "sqlite"
+    resolved_storage = str(Path(settings.STORAGE_PATH).resolve())
+    logger.info(f"Startup runtime: database={db_type}, storage_path={resolved_storage}")
+
+    # 5. Check OpenAI API credentials without logging keys
     api_key = settings.OPENAI_API_KEY
     if not api_key or api_key in ["mock", "test", ""] or api_key.startswith("your_openai"):
         logger.warning(
@@ -119,7 +125,11 @@ if not os.environ.get("TESTING"):
 
 # Enable CORS for the Next.js frontend (local dev, Vercel production, and project preview deployments)
 settings_for_cors = get_settings()
-cors_origins_env = os.environ.get("CORS_ORIGINS") or getattr(settings_for_cors, "CORS_ORIGINS", "")
+cors_origins_env = (
+    os.environ.get("CORS_ORIGINS")
+    or os.environ.get("CORS_ALLOWED_ORIGINS")
+    or getattr(settings_for_cors, "CORS_ORIGINS", "")
+)
 allowed_origins = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
@@ -160,10 +170,21 @@ def root():
 
 @app.get("/health", tags=["Health"])
 def health_check():
-    """Service health probe for load balancers and deployment verification."""
+    """Service health probe returning status, database type, and OpenAI key configuration flag."""
+    settings = get_settings()
+    db_backend = get_active_database_backend()
+    db_type = "postgres" if db_backend.startswith("postgres") else "sqlite"
+    api_key = (settings.OPENAI_API_KEY or "").strip()
+    openai_configured = bool(
+        api_key
+        and api_key not in {"mock", "test", ""}
+        and not api_key.startswith("your_openai")
+    )
     return {
         "status": "ok",
         "service": "Netrasaathi API",
-        "database_backend": get_active_database_backend(),
+        "db_type": db_type,
+        "database_backend": db_backend,
+        "openai_configured": openai_configured,
         "commit": os.environ.get("RENDER_GIT_COMMIT", "local"),
     }

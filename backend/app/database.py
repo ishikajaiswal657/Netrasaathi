@@ -85,6 +85,8 @@ def _build_engine(url: str):
 
     if url.startswith("postgresql"):
         engine_kwargs["pool_recycle"] = 300
+        engine_kwargs["pool_size"] = 5
+        engine_kwargs["max_overflow"] = 10
 
     return create_engine(url, connect_args=connect_args, **engine_kwargs)
 
